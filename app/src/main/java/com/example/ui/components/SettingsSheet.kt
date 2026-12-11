@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -64,6 +65,8 @@ fun SettingsMenuPanel(
     speedLimitDisplay: Int,
     chimeEnabled: Boolean,
     isNavSyncEnabled: Boolean,
+    voiceEnabled: Boolean,
+    voiceOwnerName: String,
     onClose: () -> Unit,
     onSelectThemeStyle: (DashboardThemeStyle) -> Unit,
     onSelectThemeAccent: (ThemeAccent) -> Unit,
@@ -71,6 +74,8 @@ fun SettingsMenuPanel(
     onSelectSpeedUnit: (SpeedUnit) -> Unit,
     onAdjustSpeedLimit: (Int) -> Unit,
     onToggleChime: (Boolean) -> Unit,
+    onToggleVoice: (Boolean) -> Unit,
+    onOpenVoiceStudio: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -409,6 +414,49 @@ fun SettingsMenuPanel(
                         ) {
                             Text("Enable", color = Color.White, fontWeight = FontWeight.SemiBold)
                         }
+                    }
+                }
+
+                // Aqua Personal Assistant Card
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(palette.surfaceElevated.copy(alpha = 0.65f))
+                        .border(1.dp, palette.border.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Filled.RecordVoiceOver, contentDescription = null, tint = palette.accentCyan)
+                            Column {
+                                Text("Aqua Personal Assistant", style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                                Text(
+                                    text = "Owner: $voiceOwnerName • Startup & driving voice",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Switch(checked = voiceEnabled, onCheckedChange = onToggleVoice)
+                    }
+                    Button(
+                        onClick = onOpenVoiceStudio,
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accentCyan),
+                        modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("settings_open_voice_studio")
+                    ) {
+                        Text("Customize Voice & Scripts", color = Color.White, fontWeight = FontWeight.SemiBold)
                     }
                 }
 

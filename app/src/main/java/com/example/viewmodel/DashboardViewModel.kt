@@ -6,7 +6,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.PrefsStore
 import com.example.location.GpsSpeedTripTracker
+import com.example.media.AquaVoiceEngine
 import com.example.media.CarMusicController
+import com.example.model.AquaVoiceCue
+import com.example.model.AquaVoiceState
 import com.example.model.DashboardThemeStyle
 import com.example.model.HeadlightMode
 import com.example.model.MusicPlayerState
@@ -14,19 +17,25 @@ import com.example.model.NavTurnState
 import com.example.model.SpeedTripState
 import com.example.model.SpeedUnit
 import com.example.model.ThemeAccent
+import com.example.model.WelcomeGreetingMode
 import com.example.service.NavTurnBus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefsStore = PrefsStore(application)
     private val musicController = CarMusicController(application, prefsStore, viewModelScope)
     private val speedTracker = GpsSpeedTripTracker(application, prefsStore, viewModelScope)
+    private val voiceEngine = AquaVoiceEngine(application, prefsStore, viewModelScope)
 
     private val _systemNightMode = MutableStateFlow(false)
     private val _headlightMode = MutableStateFlow(prefsStore.getHeadlightMode())
@@ -57,6 +66,42 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     val musicState: StateFlow<MusicPlayerState> = musicController.state
     val speedState: StateFlow<SpeedTripState> = speedTracker.state
     val navTurnState: StateFlow<NavTurnState> = NavTurnBus.turnState
+    val voiceState: StateFlow<AquaVoiceState> = voiceEngine.state
+
+    init {
+        viewModelScope.launch {
+            speedTracker.state
+                .map { it.driveTimeSeconds }
+                .distinctUntilChanged()
+                .collect { seconds ->
+                    voiceEngine.onDriveTimeUpdated(seconds)
+                }
+        }
+        viewModelScope.launch {
+            var wasPlaying = false
+            musicController.state
+                .map { it.isPlaying }
+                .distinctUntilChanged()
+                .collect { playing ->
+                    if (playing && !wasPlaying) {
+                        voiceEngine.onMusicPlaybackStarted()
+                    }
+                    wasPlaying = playing
+                }
+        }
+        viewModelScope.launch {
+            isHeadlightsOn
+                .drop(1)
+                .distinctUntilChanged()
+                .collect { on ->
+                    voiceEngine.onHeadlightsChanged(on)
+                }
+        }
+    }
+
+    fun notifyDashboardStarted() {
+        voiceEngine.onDashboardStarted()
+    }
 
     fun setSystemNightMode(isNight: Boolean) {
         _systemNightMode.value = isNight
@@ -118,8 +163,32 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     fun setChimeEnabled(enabled: Boolean) = speedTracker.setChimeEnabled(enabled)
     fun toggleChime() = speedTracker.setChimeEnabled(!speedState.value.chimeEnabled)
 
+    // Aqua Personal Voice Assistant actions
+    fun replayWelcomeVoice() = voiceEngine.replayWelcome()
+    fun speakVoiceCue(cue: AquaVoiceCue) = voiceEngine.speakCue(cue, ignoreMasterDisable = true)
+    fun stopVoiceSpeaking() = voiceEngine.stopSpeaking()
+    fun setVoiceEnabled(enabled: Boolean) = voiceEngine.setEnabled(enabled)
+    fun setOwnerName(name: String) = voiceEngine.setOwnerName(name)
+    fun setWelcomeGreetingMode(mode: WelcomeGreetingMode) = voiceEngine.setGreetingMode(mode)
+    fun setAutoWelcomeOnStart(enabled: Boolean) = voiceEngine.setAutoWelcomeOnStart(enabled)
+    fun setSeatbeltReminderEnabled(enabled: Boolean) = voiceEngine.setSeatbeltReminderEnabled(enabled)
+    fun setHourlyRemindersEnabled(enabled: Boolean) = voiceEngine.setHourlyRemindersEnabled(enabled)
+    fun setPersonalityLinesEnabled(enabled: Boolean) = voiceEngine.setPersonalityLinesEnabled(enabled)
+    fun setVoiceSpeechRate(rate: Float) = voiceEngine.setSpeechRate(rate)
+    fun setVoiceSpeechPitch(pitch: Float) = voiceEngine.setSpeechPitch(pitch)
+    fun selectAiVoicePersona(voiceId: String) = voiceEngine.selectAiVoicePersona(voiceId)
+    fun prepareAllAiVoices() = voiceEngine.prepareAllAiVoices()
+    fun selectVoice(voiceName: String) = voiceEngine.selectAndPreviewVoice(voiceName)
+    fun resetNaturalTone() = voiceEngine.resetNaturalHumanTone()
+    fun attachVoiceAudio(cue: AquaVoiceCue, uri: Uri) = voiceEngine.attachCustomAudio(cue, uri)
+    fun removeVoiceAudio(cue: AquaVoiceCue) = voiceEngine.removeCustomAudio(cue)
+    fun importVoiceFolder(treeUri: Uri) = voiceEngine.importVoicePackFolder(treeUri)
+    fun updateVoiceScript(cue: AquaVoiceCue, customText: String) = voiceEngine.updateCustomScript(cue, customText)
+    fun resetVoiceScript(cue: AquaVoiceCue) = voiceEngine.resetCueScript(cue)
+
     override fun onCleared() {
         super.onCleared()
+        voiceEngine.release()
         musicController.release()
         speedTracker.stopTracking()
     }

@@ -11,4 +11,5 @@
     <string name="cd_reset_trip">Reset trip distance and drive time</string>
     <string name="cd_open_maps">Open Google Maps</string>
     <string name="cd_open_waze">Open Waze</string>
+    <string name="cd_aqua_voice">Aqua personal voice assistant</string>
 </resources>

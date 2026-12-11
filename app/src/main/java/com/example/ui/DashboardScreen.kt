@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -64,6 +65,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.AquaVoiceCue
+import com.example.model.AquaVoiceState
 import com.example.model.DashboardThemeStyle
 import com.example.model.HeadlightMode
 import com.example.model.MusicPlayerState
@@ -71,6 +74,8 @@ import com.example.model.NavTurnState
 import com.example.model.SpeedTripState
 import com.example.model.SpeedUnit
 import com.example.model.ThemeAccent
+import com.example.model.WelcomeGreetingMode
+import com.example.ui.components.AquaVoicePanel
 import com.example.ui.components.CarAppsGrid
 import com.example.ui.components.CarHeadlightStage
 import com.example.ui.components.CockpitCardsContent
@@ -90,6 +95,7 @@ import java.util.Locale
 private enum class CarScreenTab {
     COCKPIT,
     MUSIC,
+    VOICE,
     APPS,
     SETTINGS
 }
@@ -103,6 +109,7 @@ fun DashboardScreen(
     musicState: MusicPlayerState,
     speedState: SpeedTripState,
     navState: NavTurnState,
+    voiceState: AquaVoiceState,
     isNotificationAccessEnabled: Boolean,
     onSelectThemeStyle: (DashboardThemeStyle) -> Unit,
     onSelectThemeAccent: (ThemeAccent) -> Unit,
@@ -126,6 +133,28 @@ fun DashboardScreen(
     onAdjustSpeedLimit: (Int) -> Unit,
     onToggleChime: () -> Unit,
     onSetChimeEnabled: (Boolean) -> Unit,
+    onReplayWelcomeVoice: () -> Unit,
+    onSpeakVoiceCue: (AquaVoiceCue) -> Unit,
+    onStopVoiceSpeaking: () -> Unit,
+    onSetVoiceEnabled: (Boolean) -> Unit,
+    onSetOwnerName: (String) -> Unit,
+    onSetGreetingMode: (WelcomeGreetingMode) -> Unit,
+    onSetAutoWelcomeOnStart: (Boolean) -> Unit,
+    onSetSeatbeltReminder: (Boolean) -> Unit,
+    onSetHourlyReminders: (Boolean) -> Unit,
+    onSetPersonalityLines: (Boolean) -> Unit,
+    onSetVoiceSpeechRate: (Float) -> Unit,
+    onSetVoiceSpeechPitch: (Float) -> Unit,
+    onSelectAiVoicePersona: (String) -> Unit,
+    onPrepareAllAiVoices: () -> Unit,
+    onSelectVoice: (String) -> Unit,
+    onResetNaturalTone: () -> Unit,
+    onOpenSystemTtsSettings: () -> Unit,
+    onAttachVoiceAudio: (AquaVoiceCue) -> Unit,
+    onRemoveVoiceAudio: (AquaVoiceCue) -> Unit,
+    onImportVoiceFolder: () -> Unit,
+    onUpdateVoiceScript: (AquaVoiceCue, String) -> Unit,
+    onResetVoiceScript: (AquaVoiceCue) -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onLaunchMaps: () -> Unit,
     onLaunchWaze: () -> Unit,
@@ -159,10 +188,16 @@ fun DashboardScreen(
             CarTopStatusBar(
                 headlightsOn = headlightsOn,
                 headlightMode = headlightMode,
+                voiceEnabled = voiceState.enabled,
+                isVoiceSpeaking = voiceState.isSpeaking,
                 isOnHome = activeTab == CarScreenTab.COCKPIT,
+                isOnVoice = activeTab == CarScreenTab.VOICE,
                 isOnSettings = activeTab == CarScreenTab.SETTINGS,
                 onHomeClick = { activeTab = CarScreenTab.COCKPIT },
                 onCycleHeadlightMode = onCycleHeadlightMode,
+                onOpenVoice = {
+                    activeTab = if (activeTab == CarScreenTab.VOICE) CarScreenTab.COCKPIT else CarScreenTab.VOICE
+                },
                 onOpenApps = {
                     activeTab = if (activeTab == CarScreenTab.APPS) CarScreenTab.COCKPIT else CarScreenTab.APPS
                 },
@@ -321,6 +356,36 @@ fun DashboardScreen(
                         )
                     }
 
+                    CarScreenTab.VOICE -> {
+                        AquaVoicePanel(
+                            state = voiceState,
+                            onClose = { activeTab = CarScreenTab.COCKPIT },
+                            onReplayWelcome = onReplayWelcomeVoice,
+                            onSpeakCue = onSpeakVoiceCue,
+                            onStopSpeaking = onStopVoiceSpeaking,
+                            onSetEnabled = onSetVoiceEnabled,
+                            onSetOwnerName = onSetOwnerName,
+                            onSetGreetingMode = onSetGreetingMode,
+                            onSetAutoWelcomeOnStart = onSetAutoWelcomeOnStart,
+                            onSetSeatbeltReminder = onSetSeatbeltReminder,
+                            onSetHourlyReminders = onSetHourlyReminders,
+                            onSetPersonalityLines = onSetPersonalityLines,
+                            onSetSpeechRate = onSetVoiceSpeechRate,
+                            onSetSpeechPitch = onSetVoiceSpeechPitch,
+                            onSelectAiVoicePersona = onSelectAiVoicePersona,
+                            onPrepareAllAiVoices = onPrepareAllAiVoices,
+                            onSelectVoice = onSelectVoice,
+                            onResetNaturalTone = onResetNaturalTone,
+                            onOpenSystemTtsSettings = onOpenSystemTtsSettings,
+                            onAttachAudio = onAttachVoiceAudio,
+                            onRemoveAudio = onRemoveVoiceAudio,
+                            onImportVoiceFolder = onImportVoiceFolder,
+                            onUpdateScript = onUpdateVoiceScript,
+                            onResetScript = onResetVoiceScript,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
                     CarScreenTab.APPS -> {
                         CarAppsGrid(
                             onLaunchPackage = onLaunchPackage,
@@ -337,6 +402,8 @@ fun DashboardScreen(
                             speedLimitDisplay = speedState.speedLimitDisplay,
                             chimeEnabled = speedState.chimeEnabled,
                             isNavSyncEnabled = isNotificationAccessEnabled,
+                            voiceEnabled = voiceState.enabled,
+                            voiceOwnerName = voiceState.ownerName,
                             onClose = { activeTab = CarScreenTab.COCKPIT },
                             onSelectThemeStyle = onSelectThemeStyle,
                             onSelectThemeAccent = onSelectThemeAccent,
@@ -344,6 +411,8 @@ fun DashboardScreen(
                             onSelectSpeedUnit = onSetSpeedUnit,
                             onAdjustSpeedLimit = onAdjustSpeedLimit,
                             onToggleChime = onSetChimeEnabled,
+                            onToggleVoice = onSetVoiceEnabled,
+                            onOpenVoiceStudio = { activeTab = CarScreenTab.VOICE },
                             onOpenNotificationSettings = onOpenNotificationSettings,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -386,10 +455,14 @@ fun DashboardScreen(
 private fun CarTopStatusBar(
     headlightsOn: Boolean,
     headlightMode: HeadlightMode,
+    voiceEnabled: Boolean,
+    isVoiceSpeaking: Boolean,
     isOnHome: Boolean,
+    isOnVoice: Boolean,
     isOnSettings: Boolean,
     onHomeClick: () -> Unit,
     onCycleHeadlightMode: () -> Unit,
+    onOpenVoice: () -> Unit,
     onOpenApps: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -446,12 +519,43 @@ private fun CarTopStatusBar(
             modifier = Modifier.align(Alignment.Center)
         )
 
-        // Right: Night/Day Pill + Apps + Settings
+        // Right: Aqua Voice Pill + Night/Day Pill + Apps + Settings
         Row(
             modifier = Modifier.align(Alignment.CenterEnd),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        if (isVoiceSpeaking || isOnVoice) palette.accentCyan.copy(alpha = 0.22f)
+                        else palette.surface
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (isVoiceSpeaking || isOnVoice) palette.accentCyan else palette.border,
+                        shape = RoundedCornerShape(20.dp)
+                    )
+                    .clickable(onClick = onOpenVoice)
+                    .padding(horizontal = 11.dp, vertical = 7.dp)
+                    .testTag("aqua_voice_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.RecordVoiceOver,
+                    contentDescription = stringResource(R.string.cd_aqua_voice),
+                    tint = if (voiceEnabled) palette.accentCyan else palette.textSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = if (isVoiceSpeaking) "AQUA • SPEAKING" else "AQUA",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isVoiceSpeaking || isOnVoice) palette.accentCyan else palette.textPrimary
+                )
+            }
+
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(20.dp))

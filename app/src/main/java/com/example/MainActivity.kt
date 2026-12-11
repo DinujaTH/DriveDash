@@ -13,8 +13,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ai.configureAppCheck
+import com.example.model.AquaVoiceCue
 import com.example.ui.DashboardScreen
 import com.example.ui.theme.DriveDashTheme
 import com.example.viewmodel.DashboardViewModel
@@ -25,6 +31,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         updateSystemNightState(resources.configuration)
@@ -37,7 +44,14 @@ class MainActivity : ComponentActivity() {
             val musicState by viewModel.musicState.collectAsStateWithLifecycle()
             val speedState by viewModel.speedState.collectAsStateWithLifecycle()
             val navState by viewModel.navTurnState.collectAsStateWithLifecycle()
+            val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
             val isNavSyncEnabled by viewModel.isNotificationAccessEnabled.collectAsStateWithLifecycle()
+
+            var pendingVoiceCueTarget by remember { mutableStateOf<AquaVoiceCue?>(null) }
+
+            LaunchedEffect(Unit) {
+                viewModel.notifyDashboardStarted()
+            }
 
             val folderPickerLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocumentTree()
@@ -52,6 +66,24 @@ class MainActivity : ComponentActivity() {
             ) { uris: List<Uri> ->
                 if (uris.isNotEmpty()) {
                     viewModel.addMusicFiles(uris)
+                }
+            }
+
+            val voiceCueAudioPickerLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri: Uri? ->
+                val cue = pendingVoiceCueTarget
+                pendingVoiceCueTarget = null
+                if (uri != null && cue != null) {
+                    viewModel.attachVoiceAudio(cue, uri)
+                }
+            }
+
+            val voiceFolderPickerLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocumentTree()
+            ) { uri: Uri? ->
+                if (uri != null) {
+                    viewModel.importVoiceFolder(uri)
                 }
             }
 
@@ -70,6 +102,7 @@ class MainActivity : ComponentActivity() {
                     musicState = musicState,
                     speedState = speedState,
                     navState = navState,
+                    voiceState = voiceState,
                     isNotificationAccessEnabled = isNavSyncEnabled,
                     onSelectThemeStyle = viewModel::setThemeStyle,
                     onSelectThemeAccent = viewModel::setThemeAccent,
@@ -100,6 +133,31 @@ class MainActivity : ComponentActivity() {
                     onAdjustSpeedLimit = viewModel::adjustSpeedLimit,
                     onToggleChime = viewModel::toggleChime,
                     onSetChimeEnabled = viewModel::setChimeEnabled,
+                    onReplayWelcomeVoice = viewModel::replayWelcomeVoice,
+                    onSpeakVoiceCue = viewModel::speakVoiceCue,
+                    onStopVoiceSpeaking = viewModel::stopVoiceSpeaking,
+                    onSetVoiceEnabled = viewModel::setVoiceEnabled,
+                    onSetOwnerName = viewModel::setOwnerName,
+                    onSetGreetingMode = viewModel::setWelcomeGreetingMode,
+                    onSetAutoWelcomeOnStart = viewModel::setAutoWelcomeOnStart,
+                    onSetSeatbeltReminder = viewModel::setSeatbeltReminderEnabled,
+                    onSetHourlyReminders = viewModel::setHourlyRemindersEnabled,
+                    onSetPersonalityLines = viewModel::setPersonalityLinesEnabled,
+                    onSetVoiceSpeechRate = viewModel::setVoiceSpeechRate,
+                    onSetVoiceSpeechPitch = viewModel::setVoiceSpeechPitch,
+                    onSelectAiVoicePersona = viewModel::selectAiVoicePersona,
+                    onPrepareAllAiVoices = viewModel::prepareAllAiVoices,
+                    onSelectVoice = viewModel::selectVoice,
+                    onResetNaturalTone = viewModel::resetNaturalTone,
+                    onOpenSystemTtsSettings = { openSystemTtsSettings() },
+                    onAttachVoiceAudio = { cue ->
+                        pendingVoiceCueTarget = cue
+                        voiceCueAudioPickerLauncher.launch(arrayOf("audio/*"))
+                    },
+                    onRemoveVoiceAudio = viewModel::removeVoiceAudio,
+                    onImportVoiceFolder = { voiceFolderPickerLauncher.launch(null) },
+                    onUpdateVoiceScript = viewModel::updateVoiceScript,
+                    onResetVoiceScript = viewModel::resetVoiceScript,
                     onOpenNotificationSettings = { openNotificationListenerSettings() },
                     onLaunchMaps = { launchNavigationApp("com.google.android.apps.maps") },
                     onLaunchWaze = { launchNavigationApp("com.waze") },
@@ -132,6 +190,13 @@ class MainActivity : ComponentActivity() {
     private fun openNotificationListenerSettings() {
         runCatching {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+    }
+
+    private fun openSystemTtsSettings() {
+        val ttsIntent = Intent("com.android.settings.TTS_SETTINGS")
+        if (runCatching { startActivity(ttsIntent) }.isFailure) {
+            runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
         }
     }
 
