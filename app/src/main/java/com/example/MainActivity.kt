@@ -1,12 +1,17 @@
 package com.example
 
 import android.Manifest
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
 import android.view.WindowManager
+import android.view.animation.AccelerateDecelerateInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -18,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.animation.doOnEnd
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ai.configureAppCheck
 import com.example.model.AquaVoiceCue
@@ -32,6 +38,21 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         configureAppCheck(this, intent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashScreenView ->
+                val fadeOut = ObjectAnimator.ofFloat(splashScreenView, View.ALPHA, 1f, 0f)
+                val targetView = splashScreenView.iconView ?: splashScreenView
+                val scaleX = ObjectAnimator.ofFloat(targetView, View.SCALE_X, 1f, 1.16f)
+                val scaleY = ObjectAnimator.ofFloat(targetView, View.SCALE_Y, 1f, 1.16f)
+                AnimatorSet().apply {
+                    playTogether(fadeOut, scaleX, scaleY)
+                    duration = 260L
+                    interpolator = AccelerateDecelerateInterpolator()
+                    doOnEnd { splashScreenView.remove() }
+                    start()
+                }
+            }
+        }
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         updateSystemNightState(resources.configuration)

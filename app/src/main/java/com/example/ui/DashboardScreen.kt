@@ -2,7 +2,10 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,7 +59,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -167,6 +173,23 @@ fun DashboardScreen(
 ) {
     val palette = LocalCockpitPalette.current
     var activeTab by rememberSaveable { mutableStateOf(CarScreenTab.COCKPIT) }
+    var hasPlayedStartupAnim by rememberSaveable { mutableStateOf(false) }
+    val startupAnim = remember { Animatable(if (hasPlayedStartupAnim) 1f else 0f) }
+
+    LaunchedEffect(Unit) {
+        if (!hasPlayedStartupAnim) {
+            startupAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 560, easing = FastOutSlowInEasing)
+            )
+            hasPlayedStartupAnim = true
+        }
+    }
+
+    val p = startupAnim.value
+    val topBarAlpha = (p * 1.8f).coerceIn(0f, 1f)
+    val stageProgress = ((p - 0.08f) / 0.72f).coerceIn(0f, 1f)
+    val dockProgress = ((p - 0.16f) / 0.74f).coerceIn(0f, 1f)
 
     BackHandler(enabled = activeTab != CarScreenTab.COCKPIT) {
         activeTab = CarScreenTab.COCKPIT
@@ -203,6 +226,10 @@ fun DashboardScreen(
                 },
                 onOpenSettings = {
                     activeTab = if (activeTab == CarScreenTab.SETTINGS) CarScreenTab.COCKPIT else CarScreenTab.SETTINGS
+                },
+                modifier = Modifier.graphicsLayer {
+                    alpha = topBarAlpha
+                    translationY = (1f - topBarAlpha) * -14f
                 }
             )
 
@@ -211,6 +238,12 @@ fun DashboardScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .graphicsLayer {
+                        alpha = stageProgress
+                        val scale = 0.975f + (0.025f * stageProgress)
+                        scaleX = scale
+                        scaleY = scale
+                    }
             ) {
                 when (activeTab) {
                     CarScreenTab.COCKPIT -> {
@@ -444,8 +477,35 @@ fun DashboardScreen(
                     },
                     onOpenApps = {
                         activeTab = if (activeTab == CarScreenTab.APPS) CarScreenTab.COCKPIT else CarScreenTab.APPS
+                    },
+                    modifier = Modifier.graphicsLayer {
+                        alpha = dockProgress
+                        translationY = (1f - dockProgress) * 18f
                     }
                 )
+            }
+        }
+
+        // Non-blocking cockpit ignition horizon light sweep (unmounts cleanly after 560ms)
+        if (!hasPlayedStartupAnim && p < 1f) {
+            val sweepAlpha = kotlin.math.sin(p * kotlin.math.PI.toFloat()).coerceIn(0f, 1f) * 0.55f
+            val accentColor = palette.accentCyan
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                if (size.width > 1f) {
+                    val centerX = size.width * p
+                    val bandWidth = size.width * 0.42f
+                    val y = size.height * 0.08f
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, accentColor.copy(alpha = sweepAlpha), Color.Transparent),
+                            startX = centerX - bandWidth / 2f,
+                            endX = centerX + bandWidth / 2f
+                        ),
+                        start = Offset((centerX - bandWidth / 2f).coerceAtLeast(0f), y),
+                        end = Offset((centerX + bandWidth / 2f).coerceAtMost(size.width), y),
+                        strokeWidth = 3.dp.toPx()
+                    )
+                }
             }
         }
     }
@@ -464,7 +524,8 @@ private fun CarTopStatusBar(
     onCycleHeadlightMode: () -> Unit,
     onOpenVoice: () -> Unit,
     onOpenApps: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val palette = LocalCockpitPalette.current
     var clockStr by remember { mutableStateOf(formatCarClock()) }
@@ -479,7 +540,7 @@ private fun CarTopStatusBar(
     }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp)
     ) {
@@ -624,13 +685,14 @@ private fun CarBottomDock(
     onLaunchPhone: () -> Unit,
     onLaunchRadio: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenApps: () -> Unit
+    onOpenApps: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val palette = LocalCockpitPalette.current
     val shape = RoundedCornerShape(20.dp)
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(68.dp)
             .clip(shape)

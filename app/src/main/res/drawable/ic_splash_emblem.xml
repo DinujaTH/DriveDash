@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle circular dark backdrop inside safe icon mask -->
+    <path
+        android:fillColor="#0B1018"
+        android:pathData="M54,54m-40,0a40,40 0,1 1,80 0a40,40 0,1 1,-80 0" />
+
+    <!-- Subtle gauge base track -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M28.5,73.5 A32,32 0 1,1 79.5,73.5"
+        android:strokeWidth="3.2"
+        android:strokeColor="#1F2B3D"
+        android:strokeLineCap="round" />
+
+    <!-- Animated ignition sweep arc -->
+    <path
+        android:name="arc_sweep"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M28.5,73.5 A32,32 0 1,1 79.5,73.5"
+        android:strokeWidth="3.5"
+        android:strokeColor="#FF7A1A"
+        android:strokeLineCap="round"
+        android:trimPathStart="0.0"
+        android:trimPathEnd="1.0" />
+
+    <!-- Center car/headlight emblem group -->
+    <group
+        android:name="car_emblem_group"
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="1.0"
+        android:scaleY="1.0">
+
+        <!-- Sleek hood/roof silhouette -->
+        <path
+            android:fillColor="@android:color/transparent"
+            android:pathData="M36,56 C38,49 43,45 54,45 C65,45 70,49 72,56 L74,62 C74,64 72.5,65.5 70,65.5 L38,65.5 C35.5,65.5 34,64 34,62 Z"
+            android:strokeWidth="2.2"
+            android:strokeColor="#E2E8F0"
+            android:strokeLineJoin="round" />
+
+        <!-- Windshield contour -->
+        <path
+            android:fillColor="@android:color/transparent"
+            android:pathData="M41.5,54 C44,48.8 48.5,47.5 54,47.5 C59.5,47.5 64,48.8 66.5,54"
+            android:strokeWidth="1.6"
+            android:strokeColor="#94A3B8"
+            android:strokeLineCap="round" />
+
+        <!-- Left & right glowing headlights -->
+        <path
+            android:name="headlights_glow"
+            android:fillColor="#00E5FF"
+            android:fillAlpha="0.95"
+            android:pathData="M37.5,59.5 C37.5,58.2 39.2,57.5 42.5,58.2 L44.5,60.2 C44.5,61.3 42.8,61.8 39.5,61.5 C38,61.3 37.5,60.6 37.5,59.5 Z M70.5,59.5 C70.5,58.2 68.8,57.5 65.5,58.2 L63.5,60.2 C63.5,61.3 65.2,61.8 68.5,61.5 C70,61.3 70.5,60.6 70.5,59.5 Z" />
+
+        <!-- Lower grille accent -->
+        <path
+            android:fillColor="@android:color/transparent"
+            android:pathData="M47,61.5 L61,61.5"
+            android:strokeWidth="1.8"
+            android:strokeColor="#FF7A1A"
+            android:strokeLineCap="round" />
+    </group>
+</vector>
