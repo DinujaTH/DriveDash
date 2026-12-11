@@ -21,18 +21,22 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Decode debug keystore & accept SDK licenses
+      - name: Configure Android SDK, licenses & keystore
         run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=${SDK_DIR}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_DIR}" >> "$GITHUB_ENV"
+          sudo chmod -R a+rwX "$SDK_DIR" || true
+
+          SDKMANAGER="$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          fi
+
           if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
           fi
           chmod +x gradlew
-          if [ -n "${ANDROID_HOME:-}" ] && [ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          fi
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -42,6 +46,12 @@ jobs:
 
       - name: Prepare DriveDash.apk
         run: cp app/build/outputs/apk/debug/app-debug.apk DriveDash.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DriveDash-APK
+          path: DriveDash.apk
 
       - name: Publish direct APK to GitHub Releases
         env:
@@ -54,9 +64,3 @@ jobs:
               --title "DriveDash Latest APK" \
               --notes "Direct DriveDash.apk download (no ZIP extraction needed)."
           fi
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: DriveDash-APK
-          path: DriveDash.apk
