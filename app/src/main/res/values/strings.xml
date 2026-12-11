@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">DriveDash</string>
+    <string name="nav_listener_label">DriveDash Turn-by-Turn Sync</string>
+    <string name="cd_headlights_toggle">Toggle headlights and night mode</string>
+    <string name="cd_play_pause">Play or pause music</string>
+    <string name="cd_previous_track">Previous track</string>
+    <string name="cd_next_track">Next track</string>
+    <string name="cd_add_folder">Add music folder</string>
+    <string name="cd_add_files">Add multiple music files</string>
+    <string name="cd_settings">Dashboard settings</string>
+    <string name="cd_reset_trip">Reset trip distance and drive time</string>
+    <string name="cd_open_maps">Open Google Maps</string>
+    <string name="cd_open_waze">Open Waze</string>
+</resources>

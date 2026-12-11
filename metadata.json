@@ -1,0 +1,6 @@
+{
+  "name": "DriveDash",
+  "description": "Lightweight car cockpit with folder music player, headlight night mode, GPS speedometer, and Maps/Waze turn-by-turn alerts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

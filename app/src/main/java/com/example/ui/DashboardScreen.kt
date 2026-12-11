@@ -1,0 +1,741 @@
+package com.example.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircleOutline
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.model.DashboardThemeStyle
+import com.example.model.HeadlightMode
+import com.example.model.MusicPlayerState
+import com.example.model.NavTurnState
+import com.example.model.SpeedTripState
+import com.example.model.SpeedUnit
+import com.example.model.ThemeAccent
+import com.example.ui.components.CarAppsGrid
+import com.example.ui.components.CarHeadlightStage
+import com.example.ui.components.CockpitCardsContent
+import com.example.ui.components.MapSplitContent
+import com.example.ui.components.MusicPlayerPanel
+import com.example.ui.components.NextTurnCard
+import com.example.ui.components.SettingsMenuPanel
+import com.example.ui.components.SpeedTripCard
+import com.example.ui.components.SplitRailContent
+import com.example.ui.theme.GaugeMonoFontFamily
+import com.example.ui.theme.LocalCockpitPalette
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private enum class CarScreenTab {
+    COCKPIT,
+    MUSIC,
+    APPS,
+    SETTINGS
+}
+
+@Composable
+fun DashboardScreen(
+    themeStyle: DashboardThemeStyle,
+    themeAccent: ThemeAccent,
+    headlightsOn: Boolean,
+    headlightMode: HeadlightMode,
+    musicState: MusicPlayerState,
+    speedState: SpeedTripState,
+    navState: NavTurnState,
+    isNotificationAccessEnabled: Boolean,
+    onSelectThemeStyle: (DashboardThemeStyle) -> Unit,
+    onSelectThemeAccent: (ThemeAccent) -> Unit,
+    onCycleHeadlightMode: () -> Unit,
+    onSetHeadlightMode: (HeadlightMode) -> Unit,
+    onAddFolder: () -> Unit,
+    onAddFiles: () -> Unit,
+    onRescanFolders: () -> Unit,
+    onClearPlaylist: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onPreviousTrack: () -> Unit,
+    onNextTrack: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onSelectTrack: (Int) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onRequestLocationPermission: () -> Unit,
+    onTogglePauseTrip: () -> Unit,
+    onResetTrip: () -> Unit,
+    onSetSpeedUnit: (SpeedUnit) -> Unit,
+    onAdjustSpeedLimit: (Int) -> Unit,
+    onToggleChime: () -> Unit,
+    onSetChimeEnabled: (Boolean) -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onLaunchMaps: () -> Unit,
+    onLaunchWaze: () -> Unit,
+    onSearchDestination: (String) -> Unit,
+    onLaunchPhone: () -> Unit,
+    onLaunchRadio: () -> Unit,
+    onLaunchVideo: () -> Unit,
+    onLaunchCamera: () -> Unit,
+    onLaunchPackage: (String) -> Unit
+) {
+    val palette = LocalCockpitPalette.current
+    var activeTab by rememberSaveable { mutableStateOf(CarScreenTab.COCKPIT) }
+
+    BackHandler(enabled = activeTab != CarScreenTab.COCKPIT) {
+        activeTab = CarScreenTab.COCKPIT
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // 1. Clean Top Bar (Home + Date | Centered Clock | Night/Day + Apps + Settings)
+            CarTopStatusBar(
+                headlightsOn = headlightsOn,
+                headlightMode = headlightMode,
+                isOnHome = activeTab == CarScreenTab.COCKPIT,
+                isOnSettings = activeTab == CarScreenTab.SETTINGS,
+                onHomeClick = { activeTab = CarScreenTab.COCKPIT },
+                onCycleHeadlightMode = onCycleHeadlightMode,
+                onOpenApps = {
+                    activeTab = if (activeTab == CarScreenTab.APPS) CarScreenTab.COCKPIT else CarScreenTab.APPS
+                },
+                onOpenSettings = {
+                    activeTab = if (activeTab == CarScreenTab.SETTINGS) CarScreenTab.COCKPIT else CarScreenTab.SETTINGS
+                }
+            )
+
+            // 2. Main Widescreen Car Stage
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                when (activeTab) {
+                    CarScreenTab.COCKPIT -> {
+                        Crossfade(
+                            targetState = themeStyle,
+                            animationSpec = tween(220),
+                            label = "themeStyleTransition"
+                        ) { style ->
+                            when (style) {
+                                DashboardThemeStyle.STUDIO_HERO -> {
+                                    Box(modifier = Modifier.fillMaxSize()) {
+                                        CarHeadlightStage(
+                                            headlightsOn = headlightsOn,
+                                            onCycleHeadlightMode = onCycleHeadlightMode,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        SpeedTripCard(
+                                            state = speedState,
+                                            headlightsOn = headlightsOn,
+                                            onRequestLocationPermission = onRequestLocationPermission,
+                                            onResetTrip = onResetTrip,
+                                            onAdjustSpeedLimit = onAdjustSpeedLimit,
+                                            onToggleChime = onToggleChime,
+                                            onCycleHeadlightMode = onCycleHeadlightMode,
+                                            modifier = Modifier
+                                                .align(Alignment.CenterStart)
+                                                .fillMaxWidth(0.36f)
+                                                .padding(start = 8.dp)
+                                        )
+                                        NextTurnCard(
+                                            navState = navState,
+                                            isNotificationAccessEnabled = isNotificationAccessEnabled,
+                                            onOpenNotificationSettings = onOpenNotificationSettings,
+                                            onLaunchMaps = onLaunchMaps,
+                                            onLaunchWaze = onLaunchWaze,
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(top = 6.dp, end = 6.dp)
+                                        )
+                                    }
+                                }
+
+                                DashboardThemeStyle.COCKPIT_CARDS -> {
+                                    CockpitCardsContent(
+                                        headlightsOn = headlightsOn,
+                                        musicState = musicState,
+                                        speedState = speedState,
+                                        navState = navState,
+                                        isNotificationAccessEnabled = isNotificationAccessEnabled,
+                                        onCycleHeadlightMode = onCycleHeadlightMode,
+                                        onRequestLocationPermission = onRequestLocationPermission,
+                                        onResetTrip = onResetTrip,
+                                        onAdjustSpeedLimit = onAdjustSpeedLimit,
+                                        onOpenNotificationSettings = onOpenNotificationSettings,
+                                        onLaunchMaps = onLaunchMaps,
+                                        onLaunchWaze = onLaunchWaze,
+                                        onOpenMusic = { activeTab = CarScreenTab.MUSIC },
+                                        onAddFolder = onAddFolder,
+                                        onAddFiles = onAddFiles,
+                                        onTogglePlayPause = onTogglePlayPause,
+                                        onPreviousTrack = onPreviousTrack,
+                                        onNextTrack = onNextTrack,
+                                        onSeekTo = onSeekTo
+                                    )
+                                }
+
+                                DashboardThemeStyle.SPLIT_RAIL -> {
+                                    SplitRailContent(
+                                        headlightsOn = headlightsOn,
+                                        musicState = musicState,
+                                        speedState = speedState,
+                                        navState = navState,
+                                        isNotificationAccessEnabled = isNotificationAccessEnabled,
+                                        onCycleHeadlightMode = onCycleHeadlightMode,
+                                        onRequestLocationPermission = onRequestLocationPermission,
+                                        onResetTrip = onResetTrip,
+                                        onAdjustSpeedLimit = onAdjustSpeedLimit,
+                                        onOpenNotificationSettings = onOpenNotificationSettings,
+                                        onLaunchMaps = onLaunchMaps,
+                                        onLaunchWaze = onLaunchWaze,
+                                        onOpenMusic = { activeTab = CarScreenTab.MUSIC },
+                                        onAddFolder = onAddFolder,
+                                        onAddFiles = onAddFiles,
+                                        onTogglePlayPause = onTogglePlayPause,
+                                        onPreviousTrack = onPreviousTrack,
+                                        onNextTrack = onNextTrack,
+                                        onSeekTo = onSeekTo,
+                                        onLaunchPhone = onLaunchPhone,
+                                        onLaunchRadio = onLaunchRadio,
+                                        onLaunchVideo = onLaunchVideo,
+                                        onOpenApps = { activeTab = CarScreenTab.APPS },
+                                        onOpenSettings = { activeTab = CarScreenTab.SETTINGS }
+                                    )
+                                }
+
+                                DashboardThemeStyle.MAP_SPLIT -> {
+                                    MapSplitContent(
+                                        headlightsOn = headlightsOn,
+                                        musicState = musicState,
+                                        speedState = speedState,
+                                        navState = navState,
+                                        isNotificationAccessEnabled = isNotificationAccessEnabled,
+                                        onCycleHeadlightMode = onCycleHeadlightMode,
+                                        onRequestLocationPermission = onRequestLocationPermission,
+                                        onResetTrip = onResetTrip,
+                                        onAdjustSpeedLimit = onAdjustSpeedLimit,
+                                        onOpenNotificationSettings = onOpenNotificationSettings,
+                                        onLaunchMaps = onLaunchMaps,
+                                        onLaunchWaze = onLaunchWaze,
+                                        onSearchDestination = onSearchDestination,
+                                        onOpenMusic = { activeTab = CarScreenTab.MUSIC },
+                                        onAddFolder = onAddFolder,
+                                        onTogglePlayPause = onTogglePlayPause,
+                                        onPreviousTrack = onPreviousTrack,
+                                        onNextTrack = onNextTrack,
+                                        onSeekTo = onSeekTo,
+                                        onLaunchRadio = onLaunchRadio,
+                                        onLaunchPhone = onLaunchPhone,
+                                        onLaunchCamera = onLaunchCamera,
+                                        onOpenApps = { activeTab = CarScreenTab.APPS },
+                                        onOpenSettings = { activeTab = CarScreenTab.SETTINGS }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    CarScreenTab.MUSIC -> {
+                        MusicPlayerPanel(
+                            state = musicState,
+                            onAddFolder = onAddFolder,
+                            onAddFiles = onAddFiles,
+                            onRescanFolders = onRescanFolders,
+                            onClearPlaylist = onClearPlaylist,
+                            onTogglePlayPause = onTogglePlayPause,
+                            onPrevious = onPreviousTrack,
+                            onNext = onNextTrack,
+                            onSeekTo = onSeekTo,
+                            onSelectTrack = onSelectTrack,
+                            onToggleShuffle = onToggleShuffle,
+                            onCycleRepeat = onCycleRepeat,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    CarScreenTab.APPS -> {
+                        CarAppsGrid(
+                            onLaunchPackage = onLaunchPackage,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    CarScreenTab.SETTINGS -> {
+                        SettingsMenuPanel(
+                            themeStyle = themeStyle,
+                            themeAccent = themeAccent,
+                            headlightMode = headlightMode,
+                            speedUnit = speedState.speedUnit,
+                            speedLimitDisplay = speedState.speedLimitDisplay,
+                            chimeEnabled = speedState.chimeEnabled,
+                            isNavSyncEnabled = isNotificationAccessEnabled,
+                            onClose = { activeTab = CarScreenTab.COCKPIT },
+                            onSelectThemeStyle = onSelectThemeStyle,
+                            onSelectThemeAccent = onSelectThemeAccent,
+                            onSelectHeadlightMode = onSetHeadlightMode,
+                            onSelectSpeedUnit = onSetSpeedUnit,
+                            onAdjustSpeedLimit = onAdjustSpeedLimit,
+                            onToggleChime = onSetChimeEnabled,
+                            onOpenNotificationSettings = onOpenNotificationSettings,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            }
+
+            // 3. Bottom Car Head-Unit Dock (hidden on Split Rail & Map Split cockpit home which use side rail)
+            val usesSideRail = themeStyle == DashboardThemeStyle.SPLIT_RAIL ||
+                themeStyle == DashboardThemeStyle.MAP_SPLIT
+            if (activeTab != CarScreenTab.COCKPIT || !usesSideRail) {
+                CarBottomDock(
+                    musicState = musicState,
+                    activeTab = activeTab,
+                    onOpenMusic = {
+                        activeTab = if (activeTab == CarScreenTab.MUSIC) CarScreenTab.COCKPIT else CarScreenTab.MUSIC
+                    },
+                    onAddFolder = onAddFolder,
+                    onAddFiles = onAddFiles,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onPreviousTrack = onPreviousTrack,
+                    onNextTrack = onNextTrack,
+                    onLaunchNavigation = onLaunchMaps,
+                    onLaunchVideo = onLaunchVideo,
+                    onLaunchPhone = onLaunchPhone,
+                    onLaunchRadio = onLaunchRadio,
+                    onOpenSettings = {
+                        activeTab = if (activeTab == CarScreenTab.SETTINGS) CarScreenTab.COCKPIT else CarScreenTab.SETTINGS
+                    },
+                    onOpenApps = {
+                        activeTab = if (activeTab == CarScreenTab.APPS) CarScreenTab.COCKPIT else CarScreenTab.APPS
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CarTopStatusBar(
+    headlightsOn: Boolean,
+    headlightMode: HeadlightMode,
+    isOnHome: Boolean,
+    isOnSettings: Boolean,
+    onHomeClick: () -> Unit,
+    onCycleHeadlightMode: () -> Unit,
+    onOpenApps: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val palette = LocalCockpitPalette.current
+    var clockStr by remember { mutableStateOf(formatCarClock()) }
+    var dateStr by remember { mutableStateOf(formatCarDate()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            clockStr = formatCarClock()
+            dateStr = formatCarDate()
+            delay(15_000L)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp)
+    ) {
+        // Left: Home icon + Date
+        Row(
+            modifier = Modifier.align(Alignment.CenterStart),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            IconButton(
+                onClick = onHomeClick,
+                modifier = Modifier
+                    .size(40.dp)
+                    .minimumInteractiveComponentSize()
+                    .testTag("home_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Home,
+                    contentDescription = "Cockpit Home",
+                    tint = if (isOnHome) palette.accentCyan else palette.textSecondary
+                )
+            }
+            Text(
+                text = dateStr,
+                style = MaterialTheme.typography.titleSmall,
+                color = palette.textSecondary
+            )
+        }
+
+        // Center: Prominent Digital Car Clock
+        Text(
+            text = clockStr,
+            fontFamily = GaugeMonoFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 26.sp,
+            color = palette.textPrimary,
+            modifier = Modifier.align(Alignment.Center)
+        )
+
+        // Right: Night/Day Pill + Apps + Settings
+        Row(
+            modifier = Modifier.align(Alignment.CenterEnd),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(palette.surface)
+                    .border(
+                        width = 1.dp,
+                        color = if (headlightsOn) palette.accentCyan.copy(alpha = 0.45f) else palette.border,
+                        shape = RoundedCornerShape(20.dp)
+                    )
+                    .clickable(onClick = onCycleHeadlightMode)
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                    .testTag("headlights_toggle_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = if (headlightsOn) Icons.Filled.DarkMode else Icons.Outlined.WbSunny,
+                    contentDescription = stringResource(R.string.cd_headlights_toggle),
+                    tint = if (headlightsOn) palette.accentCyan else palette.accentAmber,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = when (headlightMode) {
+                        HeadlightMode.AUTO -> if (headlightsOn) "NIGHT" else "DAY"
+                        HeadlightMode.ON -> "NIGHT"
+                        HeadlightMode.OFF -> "DAY"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textPrimary
+                )
+            }
+
+            IconButton(
+                onClick = onOpenApps,
+                modifier = Modifier.size(40.dp).minimumInteractiveComponentSize()
+            ) {
+                Icon(Icons.Filled.Apps, contentDescription = "Apps", tint = palette.textSecondary)
+            }
+
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.size(40.dp).minimumInteractiveComponentSize().testTag("settings_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Settings,
+                    contentDescription = stringResource(R.string.cd_settings),
+                    tint = if (isOnSettings) palette.accentCyan else palette.textSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CarBottomDock(
+    musicState: MusicPlayerState,
+    activeTab: CarScreenTab,
+    onOpenMusic: () -> Unit,
+    onAddFolder: () -> Unit,
+    onAddFiles: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onPreviousTrack: () -> Unit,
+    onNextTrack: () -> Unit,
+    onLaunchNavigation: () -> Unit,
+    onLaunchVideo: () -> Unit,
+    onLaunchPhone: () -> Unit,
+    onLaunchRadio: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenApps: () -> Unit
+) {
+    val palette = LocalCockpitPalette.current
+    val shape = RoundedCornerShape(20.dp)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(68.dp)
+            .clip(shape)
+            .background(palette.surface.copy(alpha = 0.94f))
+            .border(1.dp, palette.border, shape)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(0.41f)
+                .fillMaxHeight()
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.surfaceElevated)
+                    .clickable(onClick = onOpenMusic),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.LibraryMusic,
+                    contentDescription = "Open Music Player",
+                    tint = palette.accentCyan
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(onClick = onOpenMusic)
+            ) {
+                Text(
+                    text = "NOW PLAYING",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.accentCyan
+                )
+                Text(
+                    text = musicState.currentTrack?.title ?: "Add folder or songs",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = musicState.currentTrack?.subtitle ?: "${musicState.tracks.size} tracks",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (musicState.tracks.isEmpty()) {
+                IconButton(
+                    onClick = onAddFolder,
+                    modifier = Modifier.size(42.dp).minimumInteractiveComponentSize().testTag("dock_add_folder")
+                ) {
+                    Icon(Icons.Filled.CreateNewFolder, contentDescription = "Add Folder", tint = palette.accentCyan)
+                }
+                IconButton(
+                    onClick = onAddFiles,
+                    modifier = Modifier.size(42.dp).minimumInteractiveComponentSize().testTag("dock_add_files")
+                ) {
+                    Icon(Icons.Filled.AudioFile, contentDescription = "Add Files", tint = palette.textPrimary)
+                }
+            } else {
+                IconButton(
+                    onClick = onPreviousTrack,
+                    modifier = Modifier.size(40.dp).minimumInteractiveComponentSize().testTag("dock_prev")
+                ) {
+                    Icon(Icons.Filled.SkipPrevious, contentDescription = stringResource(R.string.cd_previous_track), tint = palette.textPrimary)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(palette.accentCyan)
+                        .clickable(onClick = onTogglePlayPause)
+                        .testTag("dock_play_pause"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (musicState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = stringResource(R.string.cd_play_pause),
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onNextTrack,
+                    modifier = Modifier.size(40.dp).minimumInteractiveComponentSize().testTag("dock_next")
+                ) {
+                    Icon(Icons.Filled.SkipNext, contentDescription = stringResource(R.string.cd_next_track), tint = palette.textPrimary)
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .fillMaxHeight(0.7f)
+                .background(palette.border)
+        )
+
+        Row(
+            modifier = Modifier
+                .weight(0.59f)
+                .fillMaxHeight(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            DockNavItem(
+                label = "Navigation",
+                icon = Icons.Filled.Navigation,
+                selected = false,
+                onClick = onLaunchNavigation,
+                testTag = "dock_navigation"
+            )
+            DockNavItem(
+                label = "Music",
+                icon = Icons.Filled.LibraryMusic,
+                selected = activeTab == CarScreenTab.MUSIC,
+                onClick = onOpenMusic,
+                testTag = "dock_music"
+            )
+            DockNavItem(
+                label = "Video",
+                icon = Icons.Filled.PlayCircleOutline,
+                selected = false,
+                onClick = onLaunchVideo,
+                testTag = "dock_video"
+            )
+            DockNavItem(
+                label = "Phone",
+                icon = Icons.Filled.Phone,
+                selected = false,
+                onClick = onLaunchPhone,
+                testTag = "dock_phone"
+            )
+            DockNavItem(
+                label = "Radio",
+                icon = Icons.Filled.Radio,
+                selected = false,
+                onClick = onLaunchRadio,
+                testTag = "dock_radio"
+            )
+            DockNavItem(
+                label = "Settings",
+                icon = Icons.Filled.Settings,
+                selected = activeTab == CarScreenTab.SETTINGS,
+                onClick = onOpenSettings,
+                testTag = "dock_settings"
+            )
+            DockNavItem(
+                label = "Apps",
+                icon = Icons.Filled.Apps,
+                selected = activeTab == CarScreenTab.APPS,
+                onClick = onOpenApps,
+                testTag = "dock_apps"
+            )
+        }
+    }
+}
+
+@Composable
+private fun DockNavItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val palette = LocalCockpitPalette.current
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) palette.accentCyan.copy(alpha = 0.18f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .testTag(testTag),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) palette.accentCyan else palette.textSecondary,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = if (selected) palette.accentCyan else palette.textSecondary,
+            maxLines = 1
+        )
+    }
+}
+
+private fun formatCarClock(): String {
+    return SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
+}
+
+private fun formatCarDate(): String {
+    return SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date())
+}
