@@ -262,6 +262,7 @@ fun SplitRailContent(
     onOpenNotificationSettings: () -> Unit,
     onLaunchMaps: () -> Unit,
     onLaunchWaze: () -> Unit,
+    onOpenMap: () -> Unit,
     onOpenMusic: () -> Unit,
     onAddFolder: () -> Unit,
     onAddFiles: () -> Unit,
@@ -285,17 +286,17 @@ fun SplitRailContent(
         // Vertical Side Launcher Rail (9-inch car screen friendly)
         Column(
             modifier = Modifier
-                .width(76.dp)
+                .width(80.dp)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(20.dp))
-                .background(palette.surface.copy(alpha = 0.94f))
-                .border(1.dp, palette.border, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(22.dp))
+                .background(palette.surface.copy(alpha = 0.96f))
+                .border(1.dp, palette.border, RoundedCornerShape(22.dp))
                 .padding(horizontal = 6.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             RailIconBtn(Icons.Filled.Home, "Home", true, Modifier.weight(1f).fillMaxWidth()) {}
-            RailIconBtn(Icons.Filled.Navigation, "Maps", false, Modifier.weight(1f).fillMaxWidth(), onLaunchMaps)
+            RailIconBtn(Icons.Filled.Navigation, "Map", false, Modifier.weight(1f).fillMaxWidth(), onOpenMap)
             RailIconBtn(Icons.Filled.LibraryMusic, "Music", false, Modifier.weight(1f).fillMaxWidth(), onOpenMusic)
             RailIconBtn(Icons.Filled.Phone, "Phone", false, Modifier.weight(1f).fillMaxWidth(), onLaunchPhone)
             RailIconBtn(Icons.Filled.Radio, "Radio", false, Modifier.weight(1f).fillMaxWidth(), onLaunchRadio)
@@ -755,6 +756,7 @@ fun MapSplitContent(
     onOpenNotificationSettings: () -> Unit,
     onLaunchMaps: () -> Unit,
     onLaunchWaze: () -> Unit,
+    onOpenMap: () -> Unit,
     onSearchDestination: (String) -> Unit,
     onOpenMusic: () -> Unit,
     onAddFolder: () -> Unit,
@@ -775,44 +777,46 @@ fun MapSplitContent(
         modifier = modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Left Vertical System Rail (9-inch car screen friendly)
+        // 1. Left Vertical System Launcher Rail (9-inch car screen friendly)
         Column(
             modifier = Modifier
-                .width(76.dp)
+                .width(80.dp)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(22.dp))
-                .background(palette.surface.copy(alpha = 0.94f))
+                .background(palette.surface.copy(alpha = 0.96f))
                 .border(1.dp, palette.border, RoundedCornerShape(22.dp))
                 .padding(horizontal = 6.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+            verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            RailIconBtn(Icons.Filled.Radio, "Radio", false, Modifier.weight(1f).fillMaxWidth(), onLaunchRadio)
-            RailIconBtn(Icons.Filled.Phone, "Phone", false, Modifier.weight(1f).fillMaxWidth(), onLaunchPhone)
-            RailIconBtn(Icons.Filled.CameraAlt, "Camera", false, Modifier.weight(1f).fillMaxWidth(), onLaunchCamera)
-            RailIconBtn(Icons.Filled.Navigation, "Maps", false, Modifier.weight(1f).fillMaxWidth(), onLaunchMaps)
+            RailIconBtn(Icons.Filled.Home, "Home", true, Modifier.weight(1f).fillMaxWidth()) {}
+            RailIconBtn(Icons.Filled.Navigation, "Map", false, Modifier.weight(1f).fillMaxWidth(), onOpenMap)
             RailIconBtn(Icons.Filled.LibraryMusic, "Music", false, Modifier.weight(1f).fillMaxWidth(), onOpenMusic)
-            RailIconBtn(Icons.Filled.Settings, "Settings", false, Modifier.weight(1f).fillMaxWidth(), onOpenSettings)
+            RailIconBtn(Icons.Filled.Phone, "Phone", false, Modifier.weight(1f).fillMaxWidth(), onLaunchPhone)
+            RailIconBtn(Icons.Filled.Radio, "Radio", false, Modifier.weight(1f).fillMaxWidth(), onLaunchRadio)
+            RailIconBtn(Icons.Filled.CameraAlt, "Camera", false, Modifier.weight(1f).fillMaxWidth(), onLaunchCamera)
             RailIconBtn(Icons.Filled.Apps, "Apps", false, Modifier.weight(1f).fillMaxWidth(), onOpenApps)
         }
 
-        // 2. Left Half: Car Visual + GPS Speed + 2 System Detail Cards
+        // 2. Center Telemetry Deck: Car Showcase + Digital Speed & LED Bar + Trip/Headlight Tiles
         Column(
             modifier = Modifier
-                .weight(0.44f)
+                .weight(0.41f)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(22.dp))
-                .background(palette.surface.copy(alpha = 0.94f))
-                .border(1.dp, palette.border, RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(24.dp))
+                .background(palette.surface.copy(alpha = 0.96f))
+                .border(1.dp, palette.border, RoundedCornerShape(24.dp))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Orange Toyota Aqua showcase
+            // Orange Toyota Aqua showcase with status pill
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.background.copy(alpha = 0.55f))
+                    .border(1.dp, palette.border.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
             ) {
                 CarHeadlightStage(
                     headlightsOn = headlightsOn,
@@ -820,78 +824,136 @@ fun MapSplitContent(
                     compactCentered = true,
                     modifier = Modifier.fillMaxSize()
                 )
-            }
-
-            // Speed • GPS row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                if (!speedState.hasPermission) {
-                    Column {
-                        Text("Speed • GPS Off", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
-                        Text("-- ${speedState.speedUnit.label}", style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
-                    }
-                    Button(
-                        onClick = onRequestLocationPermission,
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.accentCyan)
-                    ) {
-                        Text("Enable GPS", color = Color.White)
-                    }
-                } else {
-                    val disp = if (speedState.speedUnit == SpeedUnit.MPH) speedState.speedKmh * 0.621371f else speedState.speedKmh
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Speed", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (speedState.isGpsFixActive) palette.speedSafe else palette.accentAmber)
-                            )
-                            Text("GPS", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
-                        }
-                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = disp.roundToInt().toString(),
-                                fontFamily = GaugeMonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 48.sp,
-                                lineHeight = 50.sp,
-                                color = if (speedState.isOverLimit) palette.speedAlert else palette.textPrimary
-                            )
-                            Text(
-                                text = speedState.speedUnit.label,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = palette.textSecondary,
-                                modifier = Modifier.padding(bottom = 6.dp)
-                            )
-                        }
-                    }
-
-                    // Circular Speed Limit Sign
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.surface.copy(alpha = 0.85f))
+                        .border(1.dp, palette.border.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                        .clickable(onClick = onCycleHeadlightMode)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(8.dp)
                             .clip(CircleShape)
-                            .background(Color.White)
-                            .border(3.5.dp, Color(0xFFDC2626), CircleShape)
-                            .clickable { onAdjustSpeedLimit(10) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "${speedState.speedLimitDisplay}",
-                            fontFamily = GaugeMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = Color(0xFF0F172A)
+                            .background(if (headlightsOn) palette.speedSafe else palette.accentAmber)
+                    )
+                    Text(
+                        text = if (headlightsOn) "AQUA • LIGHTS ON" else "AQUA • DAYLIGHT",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                        color = palette.textPrimary
+                    )
+                }
+            }
+
+            // Speed + Circular Speed Limit + Segmented LED Speed Bar
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    if (!speedState.hasPermission) {
+                        Column {
+                            Text("Speed • GPS Off", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
+                            Text("-- ${speedState.speedUnit.label}", style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
+                        }
+                        Button(
+                            onClick = onRequestLocationPermission,
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accentCyan),
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Text("Enable GPS", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        }
+                    } else {
+                        val disp = if (speedState.speedUnit == SpeedUnit.MPH) speedState.speedKmh * 0.621371f else speedState.speedKmh
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (speedState.isGpsFixActive) palette.speedSafe else palette.accentAmber)
+                                )
+                                Text(
+                                    text = if (speedState.isGpsFixActive) "GPS LOCKED" else "ACQUIRING GPS",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = palette.textSecondary
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = disp.roundToInt().toString(),
+                                    fontFamily = GaugeMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 50.sp,
+                                    lineHeight = 52.sp,
+                                    color = if (speedState.isOverLimit) palette.speedAlert else palette.textPrimary
+                                )
+                                Text(
+                                    text = speedState.speedUnit.label,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = palette.textSecondary,
+                                    modifier = Modifier.padding(bottom = 6.dp)
+                                )
+                            }
+                        }
+
+                        // Circular Speed Limit Sign
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                                .border(4.dp, Color(0xFFDC2626), CircleShape)
+                                .clickable { onAdjustSpeedLimit(10) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "${speedState.speedLimitDisplay}",
+                                fontFamily = GaugeMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = Color(0xFF0F172A)
+                            )
+                        }
+                    }
+                }
+
+                // Segmented LED speed indicator strip
+                val disp = if (speedState.speedUnit == SpeedUnit.MPH) speedState.speedKmh * 0.621371f else speedState.speedKmh
+                val maxScale = if (speedState.speedUnit == SpeedUnit.MPH) 120f else 180f
+                val activeSegments = if (speedState.hasPermission) {
+                    ((disp / maxScale).coerceIn(0f, 1f) * 18).roundToInt()
+                } else 0
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    for (i in 0 until 18) {
+                        val lit = i < activeSegments
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(
+                                    when {
+                                        !lit -> palette.border.copy(alpha = 0.5f)
+                                        speedState.isOverLimit -> palette.speedAlert
+                                        else -> palette.accentCyan
+                                    }
+                                )
                         )
                     }
                 }
             }
 
-            // Bottom 2 System Detail Tiles (matching reference screenshot)
+            // Bottom 2 System Detail Tiles
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -901,18 +963,18 @@ fun MapSplitContent(
                         .weight(1f)
                         .clip(RoundedCornerShape(16.dp))
                         .background(palette.surfaceElevated)
-                        .border(1.dp, palette.border.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                        .border(1.dp, palette.border.copy(alpha = 0.8f), RoundedCornerShape(16.dp))
                         .clickable(onClick = onResetTrip)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Trip & Drive", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(palette.accentCyan))
+                        Text("TRIP & DRIVE", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.textSecondary)
+                        Icon(Icons.Filled.Refresh, contentDescription = "Reset trip", tint = palette.accentCyan, modifier = Modifier.size(14.dp))
                     }
                     Text(
                         text = fmtDist(speedState.tripDistanceMeters, speedState.speedUnit),
@@ -923,7 +985,8 @@ fun MapSplitContent(
                         text = "${fmtTime(speedState.driveTimeSeconds)} • Tap reset",
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.accentAmber,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -932,22 +995,22 @@ fun MapSplitContent(
                         .weight(1f)
                         .clip(RoundedCornerShape(16.dp))
                         .background(palette.surfaceElevated)
-                        .border(1.dp, palette.border.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                        .border(1.dp, palette.border.copy(alpha = 0.8f), RoundedCornerShape(16.dp))
                         .clickable(onClick = onCycleHeadlightMode)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Headlights", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
-                        Box(
-                            Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(if (headlightsOn) palette.speedSafe else palette.accentAmber)
+                        Text("HEADLIGHTS", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.textSecondary)
+                        Icon(
+                            imageVector = if (headlightsOn) Icons.Filled.Highlight else Icons.Outlined.WbSunny,
+                            contentDescription = null,
+                            tint = if (headlightsOn) palette.speedSafe else palette.accentAmber,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                     Text(
@@ -959,17 +1022,20 @@ fun MapSplitContent(
                         text = if (speedState.hasBearing) "Heading ${fmtHead(speedState.headingDegrees)}" else "Limit ${speedState.speedLimitDisplay} ${speedState.speedUnit.label}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.textSecondary,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
         }
 
-        // 3. Right Half: Full Live Map with Floating Music & Next-Turn Overlays at Bottom
+        // 3. Right Interactive Live Map with Sleek Compact Floating Music & Turn HUD
         Box(
             modifier = Modifier
-                .weight(0.56f)
+                .weight(0.59f)
                 .fillMaxHeight()
+                .clip(RoundedCornerShape(24.dp))
+                .border(1.dp, palette.border, RoundedCornerShape(24.dp))
         ) {
             LiveMapPane(
                 latitude = speedState.latitude,
@@ -983,7 +1049,7 @@ fun MapSplitContent(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Bottom Overlaid Cards on the Map (matching reference screenshot)
+            // Sleek Compact Bottom HUD Row so >80% of map remains open & readable
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -992,121 +1058,99 @@ fun MapSplitContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
-                // Floating Compact Music Player Card
                 val currentTrack = musicState.currentTrack
-                Column(
+                Row(
                     modifier = Modifier
-                        .weight(0.58f)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(palette.surface.copy(alpha = 0.92f))
-                        .border(1.dp, palette.border, RoundedCornerShape(16.dp))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .weight(0.56f)
+                        .heightIn(min = 64.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(palette.surface.copy(alpha = 0.94f))
+                        .border(1.dp, palette.border, RoundedCornerShape(18.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(palette.accentCyan)
                             .clickable(onClick = onOpenMusic),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        contentAlignment = Alignment.Center
                     ) {
+                        Icon(Icons.Filled.LibraryMusic, contentDescription = "Open Music", tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(onClick = onOpenMusic)
+                    ) {
+                        Text(
+                            text = currentTrack?.title ?: "Car Audio",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = currentTrack?.subtitle ?: if (musicState.tracks.isEmpty()) "Tap to scan USB / add" else "${musicState.tracks.size} songs",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (musicState.tracks.isEmpty()) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .heightIn(min = 42.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(palette.accentCyan),
+                                .background(palette.surfaceElevated)
+                                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                                .clickable(onClick = onOpenMusic)
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Filled.LibraryMusic, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            Text("Music", style = MaterialTheme.typography.labelSmall, color = palette.accentCyan)
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = currentTrack?.title ?: "Add Music Folder",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = palette.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = currentTrack?.subtitle ?: "${musicState.tracks.size} songs • Tap here",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    } else {
+                        IconButton(
+                            onClick = onPreviousTrack,
+                            modifier = Modifier.size(40.dp).minimumInteractiveComponentSize()
+                        ) {
+                            Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous", tint = palette.textPrimary, modifier = Modifier.size(22.dp))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(palette.accentCyan)
+                                .clickable(onClick = onTogglePlayPause),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (musicState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = "Play or pause",
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
                             )
                         }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (musicState.tracks.isEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 44.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.surfaceElevated)
-                                    .clickable(onClick = onAddFolder)
-                                    .padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("+ Folder", style = MaterialTheme.typography.labelMedium, color = palette.accentCyan)
-                            }
-                        } else {
-                            IconButton(
-                                onClick = onPreviousTrack,
-                                modifier = Modifier.size(44.dp).minimumInteractiveComponentSize()
-                            ) {
-                                Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous", tint = palette.textPrimary, modifier = Modifier.size(24.dp))
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White)
-                                    .clickable(onClick = onTogglePlayPause),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (musicState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                    contentDescription = "Play or pause",
-                                    tint = Color(0xFF0F172A),
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = onNextTrack,
-                                modifier = Modifier.size(44.dp).minimumInteractiveComponentSize()
-                            ) {
-                                Icon(Icons.Filled.SkipNext, contentDescription = "Next", tint = palette.textPrimary, modifier = Modifier.size(24.dp))
-                            }
-                            val dur = musicState.durationMs.coerceAtLeast(1L)
-                            val frac = (musicState.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
-                            Slider(
-                                value = if (currentTrack != null && musicState.durationMs > 0L) frac else 0f,
-                                onValueChange = { if (currentTrack != null && musicState.durationMs > 0L) onSeekTo((it * musicState.durationMs).toLong()) },
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color.White,
-                                    activeTrackColor = palette.accentCyan,
-                                    inactiveTrackColor = palette.border
-                                ),
-                                modifier = Modifier.weight(1f).height(20.dp)
-                            )
+                        IconButton(
+                            onClick = onNextTrack,
+                            modifier = Modifier.size(40.dp).minimumInteractiveComponentSize()
+                        ) {
+                            Icon(Icons.Filled.SkipNext, contentDescription = "Next", tint = palette.textPrimary, modifier = Modifier.size(22.dp))
                         }
                     }
                 }
 
-                // Floating Next Turn / Maps Shortcut Card
                 NextTurnCard(
                     navState = navState,
                     isNotificationAccessEnabled = isNotificationAccessEnabled,
                     onOpenNotificationSettings = onOpenNotificationSettings,
                     onLaunchMaps = onLaunchMaps,
                     onLaunchWaze = onLaunchWaze,
-                    modifier = Modifier.weight(0.42f)
+                    modifier = Modifier.weight(0.44f)
                 )
             }
         }

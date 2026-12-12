@@ -52,6 +52,9 @@ class CarMusicController(
     )
     val state: StateFlow<MusicPlayerState> = _state.asStateFlow()
 
+    private val _discoveredFolders = MutableStateFlow<List<DiscoveredStorageFolder>>(emptyList())
+    val discoveredFolders: StateFlow<List<DiscoveredStorageFolder>> = _discoveredFolders.asStateFlow()
+
     private var mediaPlayer: MediaPlayer? = null
     private var progressJob: Job? = null
     private var pausedByTransientFocus = false
@@ -110,6 +113,15 @@ class CarMusicController(
         scope.launch {
             _state.update { it.copy(isScanning = true, statusNote = "Scanning folder...") }
             val (folder, scannedTracks) = MusicScanner.scanFolderTree(appContext, treeUri)
+            if (scannedTracks.isEmpty()) {
+                _state.update {
+                    it.copy(
+                        isScanning = false,
+                        statusNote = "No songs found in ${folder.name} — try Add Multiple Files or Scan USB"
+                    )
+                }
+                return@launch
+            }
             val updatedFolders = (_state.value.folders.filterNot { it.uri == folder.uri } + folder)
             val existingUris = _state.value.tracks.mapTo(HashSet()) { it.uri }
             val newTracks = scannedTracks.filterNot { it.uri in existingUris }
@@ -132,6 +144,67 @@ class CarMusicController(
                 playTrackAt(0)
             }
         }
+    }
+
+    fun scanReadableStorageFolders(fromFallbackPicker: Boolean = false) {
+        if (_state.value.isScanning) return
+        scope.launch {
+            _state.update {
+                it.copy(
+                    isScanning = true,
+                    statusNote = if (fromFallbackPicker) {
+                        "System folder picker unavailable — scanning USB & storage..."
+                    } else {
+                        "Scanning USB & internal music folders..."
+                    }
+                )
+            }
+            val found = MusicScanner.discoverReadableMusicFolders()
+            _discoveredFolders.value = found
+            _state.update {
+                it.copy(
+                    isScanning = false,
+                    statusNote = if (found.isNotEmpty()) {
+                        "Found ${found.size} folder(s) — tap a folder below to load songs"
+                    } else {
+                        "No open folders visible — tap Add Multiple Files to pick via file manager"
+                    }
+                )
+            }
+        }
+    }
+
+    fun addLocalMusicFolder(dirPath: String) {
+        if (_state.value.isScanning) return
+        scope.launch {
+            _state.update { it.copy(isScanning = true, statusNote = "Loading songs from folder...") }
+            val (folder, scannedTracks) = MusicScanner.scanLocalDirectory(dirPath)
+            val updatedFolders = (_state.value.folders.filterNot { it.uri == folder.uri } + folder)
+            val existingUris = _state.value.tracks.mapTo(HashSet()) { it.uri }
+            val newTracks = scannedTracks.filterNot { it.uri in existingUris }
+            val merged = _state.value.tracks + newTracks
+
+            prefsStore.saveFolders(updatedFolders)
+            prefsStore.saveTracks(merged)
+
+            val shouldAutoSelect = _state.value.currentIndex < 0 && merged.isNotEmpty()
+            _state.update {
+                it.copy(
+                    folders = updatedFolders,
+                    tracks = merged,
+                    currentIndex = if (shouldAutoSelect) 0 else it.currentIndex,
+                    isScanning = false,
+                    statusNote = "Added ${newTracks.size} songs from ${folder.name}"
+                )
+            }
+            if (shouldAutoSelect) {
+                playTrackAt(0)
+            }
+        }
+    }
+
+    fun reportPickerNote(note: String) {
+        _state.update { it.copy(statusNote = note) }
     }
 
     fun addMusicFiles(uris: List<Uri>) {
@@ -237,7 +310,12 @@ class CarMusicController(
         }
 
         val prepared = runCatching {
-            player.setDataSource(appContext, Uri.parse(track.uri))
+            val parsed = Uri.parse(track.uri)
+            if (parsed.scheme == "file" && !parsed.path.isNullOrBlank()) {
+                player.setDataSource(parsed.path!!)
+            } else {
+                player.setDataSource(appContext, parsed)
+            }
             player.prepare()
         }.isSuccess
 
@@ -427,7 +505,12 @@ class CarMusicController(
             val metadata = withContext(Dispatchers.IO) {
                 val mmr = MediaMetadataRetriever()
                 try {
-                    mmr.setDataSource(appContext, Uri.parse(track.uri))
+                    val parsed = Uri.parse(track.uri)
+                    if (parsed.scheme == "file" && !parsed.path.isNullOrBlank()) {
+                        mmr.setDataSource(parsed.path!!)
+                    } else {
+                        mmr.setDataSource(appContext, parsed)
+                    }
                     val title = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
                     val artist = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
                     val dur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L

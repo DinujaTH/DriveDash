@@ -20,6 +20,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,6 +65,7 @@ class MainActivity : ComponentActivity() {
             val headlightMode by viewModel.headlightMode.collectAsStateWithLifecycle()
             val headlightSyncStatus by viewModel.headlightSyncStatus.collectAsStateWithLifecycle()
             val musicState by viewModel.musicState.collectAsStateWithLifecycle()
+            val discoveredFolders by viewModel.discoveredFolders.collectAsStateWithLifecycle()
             val speedState by viewModel.speedState.collectAsStateWithLifecycle()
             val navState by viewModel.navTurnState.collectAsStateWithLifecycle()
             val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
@@ -71,9 +73,11 @@ class MainActivity : ComponentActivity() {
             val isDefaultLauncher by viewModel.isDefaultLauncher.collectAsStateWithLifecycle()
 
             var pendingVoiceCueTarget by remember { mutableStateOf<AquaVoiceCue?>(null) }
+            var musicFallbackTrigger by remember { mutableIntStateOf(0) }
 
             LaunchedEffect(Unit) {
                 viewModel.notifyDashboardStarted()
+                viewModel.scanUsbAndInternalFolders(fromFallbackPicker = false)
             }
 
             val folderPickerLauncher = rememberLauncherForActivityResult(
@@ -89,6 +93,24 @@ class MainActivity : ComponentActivity() {
             ) { uris: List<Uri> ->
                 if (uris.isNotEmpty()) {
                     viewModel.addMusicFiles(uris)
+                }
+            }
+
+            val legacyAudioFilesLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult()
+            ) { result ->
+                val data = result.data ?: return@rememberLauncherForActivityResult
+                val collected = mutableListOf<Uri>()
+                val clipData = data.clipData
+                if (clipData != null) {
+                    for (i in 0 until clipData.itemCount) {
+                        clipData.getItemAt(i)?.uri?.let { collected.add(it) }
+                    }
+                } else {
+                    data.data?.let { collected.add(it) }
+                }
+                if (collected.isNotEmpty()) {
+                    viewModel.addMusicFiles(collected)
                 }
             }
 
@@ -124,6 +146,8 @@ class MainActivity : ComponentActivity() {
                     headlightMode = headlightMode,
                     headlightSyncStatus = headlightSyncStatus,
                     musicState = musicState,
+                    discoveredFolders = discoveredFolders,
+                    musicFallbackTrigger = musicFallbackTrigger,
                     speedState = speedState,
                     navState = navState,
                     voiceState = voiceState,
@@ -136,8 +160,42 @@ class MainActivity : ComponentActivity() {
                     onSetBrightnessHeadlightSync = viewModel::setBrightnessHeadlightSync,
                     onSetDuskScheduleSync = viewModel::setDuskScheduleSync,
                     onOpenLauncherSettings = { openDefaultLauncherSettings() },
-                    onAddFolder = { folderPickerLauncher.launch(null) },
-                    onAddFiles = { multiFilePickerLauncher.launch(arrayOf("audio/*")) },
+                    onAddFolder = {
+                        val launched = runCatching { folderPickerLauncher.launch(null) }.isSuccess
+                        if (!launched) {
+                            viewModel.scanUsbAndInternalFolders(fromFallbackPicker = true)
+                            musicFallbackTrigger++
+                        }
+                    },
+                    onAddFiles = {
+                        val safLaunched = runCatching {
+                            multiFilePickerLauncher.launch(arrayOf("audio/*"))
+                        }.isSuccess
+                        if (!safLaunched) {
+                            val legacyAudio = Intent(Intent.ACTION_GET_CONTENT).apply {
+                                type = "audio/*"
+                                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                            }
+                            val audioOk = runCatching { legacyAudioFilesLauncher.launch(legacyAudio) }.isSuccess
+                            if (!audioOk) {
+                                val legacyAny = Intent(Intent.ACTION_GET_CONTENT).apply {
+                                    type = "*/*"
+                                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                                    addCategory(Intent.CATEGORY_OPENABLE)
+                                }
+                                if (runCatching { legacyAudioFilesLauncher.launch(legacyAny) }.isFailure) {
+                                    viewModel.scanUsbAndInternalFolders(fromFallbackPicker = true)
+                                    viewModel.reportMusicPickerNote(
+                                        "File picker unavailable on this car player — tap a detected USB/Music folder below."
+                                    )
+                                    musicFallbackTrigger++
+                                }
+                            }
+                        }
+                    },
+                    onScanStorageFolders = { viewModel.scanUsbAndInternalFolders(fromFallbackPicker = false) },
+                    onSelectLocalFolder = viewModel::addLocalMusicFolder,
                     onRescanFolders = viewModel::rescanFolders,
                     onClearPlaylist = viewModel::clearPlaylist,
                     onTogglePlayPause = viewModel::togglePlayPause,
@@ -180,10 +238,16 @@ class MainActivity : ComponentActivity() {
                     onOpenSystemTtsSettings = { openSystemTtsSettings() },
                     onAttachVoiceAudio = { cue ->
                         pendingVoiceCueTarget = cue
-                        voiceCueAudioPickerLauncher.launch(arrayOf("audio/*"))
+                        if (runCatching { voiceCueAudioPickerLauncher.launch(arrayOf("audio/*")) }.isFailure) {
+                            viewModel.reportMusicPickerNote("System audio picker not available on this car unit.")
+                        }
                     },
                     onRemoveVoiceAudio = viewModel::removeVoiceAudio,
-                    onImportVoiceFolder = { voiceFolderPickerLauncher.launch(null) },
+                    onImportVoiceFolder = {
+                        if (runCatching { voiceFolderPickerLauncher.launch(null) }.isFailure) {
+                            viewModel.reportMusicPickerNote("Folder picker not available on this car unit.")
+                        }
+                    },
                     onUpdateVoiceScript = viewModel::updateVoiceScript,
                     onResetVoiceScript = viewModel::resetVoiceScript,
                     onOpenNotificationSettings = { openNotificationListenerSettings() },

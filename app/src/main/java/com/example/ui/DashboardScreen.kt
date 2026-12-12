@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CreateNewFolder
@@ -72,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.media.DiscoveredStorageFolder
 import com.example.model.AquaVoiceCue
 import com.example.model.AquaVoiceState
 import com.example.model.DashboardThemeStyle
@@ -87,6 +89,7 @@ import com.example.ui.components.AquaVoicePanel
 import com.example.ui.components.CarAppsGrid
 import com.example.ui.components.CarHeadlightStage
 import com.example.ui.components.CockpitCardsContent
+import com.example.ui.components.LiveMapPane
 import com.example.ui.components.MapSplitContent
 import com.example.ui.components.MusicPlayerPanel
 import com.example.ui.components.NextTurnCard
@@ -102,6 +105,7 @@ import java.util.Locale
 
 private enum class CarScreenTab {
     COCKPIT,
+    MAP,
     MUSIC,
     VOICE,
     APPS,
@@ -116,6 +120,8 @@ fun DashboardScreen(
     headlightMode: HeadlightMode,
     headlightSyncStatus: HeadlightSyncStatus,
     musicState: MusicPlayerState,
+    discoveredFolders: List<DiscoveredStorageFolder>,
+    musicFallbackTrigger: Int,
     speedState: SpeedTripState,
     navState: NavTurnState,
     voiceState: AquaVoiceState,
@@ -130,6 +136,8 @@ fun DashboardScreen(
     onOpenLauncherSettings: () -> Unit,
     onAddFolder: () -> Unit,
     onAddFiles: () -> Unit,
+    onScanStorageFolders: () -> Unit,
+    onSelectLocalFolder: (String) -> Unit,
     onRescanFolders: () -> Unit,
     onClearPlaylist: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -190,6 +198,12 @@ fun DashboardScreen(
                 animationSpec = tween(durationMillis = 560, easing = FastOutSlowInEasing)
             )
             hasPlayedStartupAnim = true
+        }
+    }
+
+    LaunchedEffect(musicFallbackTrigger) {
+        if (musicFallbackTrigger > 0) {
+            activeTab = CarScreenTab.MUSIC
         }
     }
 
@@ -281,7 +295,11 @@ fun DashboardScreen(
                                             modifier = Modifier
                                                 .align(Alignment.CenterStart)
                                                 .fillMaxWidth(0.36f)
-                                                .padding(start = 8.dp)
+                                                .padding(start = 6.dp)
+                                                .clip(RoundedCornerShape(24.dp))
+                                                .background(palette.surface.copy(alpha = 0.86f))
+                                                .border(1.dp, palette.border, RoundedCornerShape(24.dp))
+                                                .padding(16.dp)
                                         )
                                         NextTurnCard(
                                             navState = navState,
@@ -334,6 +352,7 @@ fun DashboardScreen(
                                         onOpenNotificationSettings = onOpenNotificationSettings,
                                         onLaunchMaps = onLaunchMaps,
                                         onLaunchWaze = onLaunchWaze,
+                                        onOpenMap = { activeTab = CarScreenTab.MAP },
                                         onOpenMusic = { activeTab = CarScreenTab.MUSIC },
                                         onAddFolder = onAddFolder,
                                         onAddFiles = onAddFiles,
@@ -363,6 +382,7 @@ fun DashboardScreen(
                                         onOpenNotificationSettings = onOpenNotificationSettings,
                                         onLaunchMaps = onLaunchMaps,
                                         onLaunchWaze = onLaunchWaze,
+                                        onOpenMap = { activeTab = CarScreenTab.MAP },
                                         onSearchDestination = onSearchDestination,
                                         onOpenMusic = { activeTab = CarScreenTab.MUSIC },
                                         onAddFolder = onAddFolder,
@@ -381,11 +401,68 @@ fun DashboardScreen(
                         }
                     }
 
+                    CarScreenTab.MAP -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(24.dp))
+                                .border(1.dp, palette.border, RoundedCornerShape(24.dp))
+                        ) {
+                            LiveMapPane(
+                                latitude = speedState.latitude,
+                                longitude = speedState.longitude,
+                                headingDegrees = speedState.headingDegrees,
+                                hasBearing = speedState.hasBearing,
+                                hasLocationFix = speedState.hasLocationFix,
+                                headlightsOn = headlightsOn,
+                                onSearchDestination = onSearchDestination,
+                                onOpenFullMaps = onLaunchMaps,
+                                modifier = Modifier.fillMaxSize()
+                            )
+
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(palette.surface.copy(alpha = 0.94f))
+                                        .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+                                        .clickable { activeTab = CarScreenTab.COCKPIT }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                        .testTag("map_back_cockpit_button"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Back to Cockpit",
+                                        tint = palette.accentCyan,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "Cockpit",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = palette.textPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     CarScreenTab.MUSIC -> {
                         MusicPlayerPanel(
                             state = musicState,
+                            discoveredFolders = discoveredFolders,
                             onAddFolder = onAddFolder,
                             onAddFiles = onAddFiles,
+                            onScanStorageFolders = onScanStorageFolders,
+                            onSelectLocalFolder = onSelectLocalFolder,
                             onRescanFolders = onRescanFolders,
                             onClearPlaylist = onClearPlaylist,
                             onTogglePlayPause = onTogglePlayPause,
@@ -483,7 +560,9 @@ fun DashboardScreen(
                     onTogglePlayPause = onTogglePlayPause,
                     onPreviousTrack = onPreviousTrack,
                     onNextTrack = onNextTrack,
-                    onLaunchNavigation = onLaunchMaps,
+                    onLaunchNavigation = {
+                        activeTab = if (activeTab == CarScreenTab.MAP) CarScreenTab.COCKPIT else CarScreenTab.MAP
+                    },
                     onLaunchVideo = onLaunchVideo,
                     onLaunchPhone = onLaunchPhone,
                     onLaunchRadio = onLaunchRadio,
@@ -628,6 +707,14 @@ private fun CarTopStatusBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (isVoiceSpeaking) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(palette.speedSafe)
+                    )
+                }
                 Icon(
                     imageVector = Icons.Filled.RecordVoiceOver,
                     contentDescription = stringResource(R.string.cd_aqua_voice),
@@ -881,9 +968,9 @@ private fun CarBottomDock(
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             DockNavItem(
-                label = "Navigation",
+                label = "Map",
                 icon = Icons.Filled.Navigation,
-                selected = false,
+                selected = activeTab == CarScreenTab.MAP,
                 onClick = onLaunchNavigation,
                 testTag = "dock_navigation"
             )

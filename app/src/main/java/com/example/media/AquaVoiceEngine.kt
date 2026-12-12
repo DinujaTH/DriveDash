@@ -138,9 +138,15 @@ class AquaVoiceEngine(
     private var sessionNightLinePlayed = false
     private var lastLongJourneyMarkSec = 0L
     private var lastDrivingReminderMarkSec = 0L
+    private var geminiUnavailableThisSession = false
+    private var triedGoogleTtsFallback = false
+    private var pendingSpeechCue: Pair<AquaVoiceCue, Boolean>? = null
+    private var ttsTimeoutJob: Job? = null
 
+    // Use USAGE_MEDIA + CONTENT_TYPE_SPEECH because many Android car players route
+    // navigation-usage streams to a separate muted MCU mixer channel.
     private val ttsAudioAttributes = AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        .setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
 
@@ -153,16 +159,29 @@ class AquaVoiceEngine(
 
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) {
-            _state.update { it.copy(ttsReady = false) }
+            if (!triedGoogleTtsFallback) {
+                triedGoogleTtsFallback = true
+                runCatching { tts?.shutdown() }
+                val googleAttempt = runCatching {
+                    tts = TextToSpeech(appContext, this, "com.google.android.tts")
+                }.isSuccess
+                if (googleAttempt) return
+            }
+            _state.update {
+                it.copy(
+                    ttsReady = false,
+                    statusNote = "Device TTS unavailable — tap Attach Audio to add custom voice clips"
+                )
+            }
+            pendingSpeechCue = null
             if (pendingStartupGreeting) {
                 pendingStartupGreeting = false
-                triggerStartupSequence()
             }
             return
         }
 
         val engine = tts ?: return
-        engine.setAudioAttributes(ttsAudioAttributes)
+        runCatching { engine.setAudioAttributes(ttsAudioAttributes) }
 
         val optionsAndMap = buildFemaleVoiceOptions(engine)
         voiceMap = optionsAndMap.second
@@ -213,7 +232,11 @@ class AquaVoiceEngine(
             )
         }
 
-        if (pendingStartupGreeting) {
+        val queuedCue = pendingSpeechCue
+        pendingSpeechCue = null
+        if (queuedCue != null) {
+            speakCue(queuedCue.first, ignoreMasterDisable = queuedCue.second)
+        } else if (pendingStartupGreeting) {
             pendingStartupGreeting = false
             triggerStartupSequence()
         }
@@ -221,6 +244,7 @@ class AquaVoiceEngine(
 
     fun selectAiVoicePersona(voiceId: String) {
         val persona = findPersona(voiceId)
+        geminiUnavailableThisSession = false
         prefsStore.setSelectedAiVoiceId(persona.voiceId)
         _state.update {
             it.copy(
@@ -266,6 +290,7 @@ class AquaVoiceEngine(
 
     fun prepareAllAiVoices() {
         if (_state.value.isGeneratingVoicePack) return
+        geminiUnavailableThisSession = false
         if (!isInternetAvailable()) {
             _state.update {
                 it.copy(statusNote = "Connect to Wi-Fi or mobile data to generate AI companion voice clips.")
@@ -438,7 +463,8 @@ class AquaVoiceEngine(
 
         // 1. User-attached custom audio file always takes top priority
         val customMedia = current.customAudioMap[cue]
-        if (customMedia != null && requestTransientFocus()) {
+        if (customMedia != null) {
+            requestTransientFocus()
             if (playAudioUri(cue, Uri.parse(customMedia.uri), preview, "Playing custom audio: ${customMedia.displayName}")) {
                 return
             }
@@ -448,30 +474,15 @@ class AquaVoiceEngine(
         val voiceId = current.selectedAiVoiceId
         val cacheFile = getCacheFile(voiceId, cue, preview)
         if (cacheFile.exists() && cacheFile.length() > 44L) {
-            if (requestTransientFocus()) {
-                if (playAudioFile(cue, cacheFile, preview, "$voiceId • Natural AI Companion")) {
-                    return
-                }
-            } else {
-                _state.update { it.copy(statusNote = "Audio busy with car system") }
+            requestTransientFocus()
+            if (playAudioFile(cue, cacheFile, preview, "$voiceId • Natural AI Companion")) {
                 return
             }
         }
 
-        // 3. Synthesize via Gemini 3.8 Flash TTS when online (or fall back to device TTS when offline)
-        if (!isInternetAvailable()) {
-            if (current.ttsReady) {
-                speakOfflineTtsText(
-                    segments = segments,
-                    pausesMs = cue.defaultPausesAfterMs,
-                    cueForUi = cue,
-                    previewLabel = preview
-                )
-            } else {
-                _state.update {
-                    it.copy(statusNote = "Offline & \"$cue\" not cached yet — connect once to prepare AI voices.")
-                }
-            }
+        // 3. Offline or AI blocked (e.g. App Check on sideloaded APK): speak immediately via device TTS
+        if (!isInternetAvailable() || geminiUnavailableThisSession) {
+            fallbackToDeviceTtsOrQueue(cue, ignoreMasterDisable, segments, preview, reasonNote = null)
             return
         }
 
@@ -479,7 +490,7 @@ class AquaVoiceEngine(
             _state.update {
                 it.copy(
                     generatingCue = cue,
-                    statusNote = "Generating natural companion voice for ${cue.title}..."
+                    statusNote = "Preparing companion voice for ${cue.title}..."
                 )
             }
             try {
@@ -488,44 +499,65 @@ class AquaVoiceEngine(
                     cacheFile.writeBytes(wavBytes)
                 }
                 refreshCachedAiCues()
-
-                if (!requestTransientFocus()) {
-                    _state.update {
-                        it.copy(
-                            generatingCue = null,
-                            statusNote = "Audio busy with car system"
-                        )
-                    }
-                    return@launch
-                }
-
+                requestTransientFocus()
                 _state.update { it.copy(generatingCue = null) }
                 if (!playAudioFile(cue, cacheFile, preview, "$voiceId • Natural AI Companion")) {
-                    _state.update { it.copy(statusNote = "Saved audio file could not be played.") }
+                    fallbackToDeviceTtsOrQueue(cue, ignoreMasterDisable, segments, preview, reasonNote = null)
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Gemini TTS timed out for ${cue.id}", e)
-                _state.update {
-                    it.copy(
-                        generatingCue = null,
-                        isSpeaking = false,
-                        activeCue = null,
-                        statusNote = "AI voice generation timed out. Check connection and try again."
-                    )
-                }
+                _state.update { it.copy(generatingCue = null) }
+                fallbackToDeviceTtsOrQueue(
+                    cue,
+                    ignoreMasterDisable,
+                    segments,
+                    preview,
+                    reasonNote = "Using device companion voice (AI timed out)"
+                )
             } catch (e: CancellationException) {
                 _state.update { it.copy(generatingCue = null) }
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Gemini TTS failed for ${cue.id}", e)
-                _state.update {
-                    it.copy(
-                        generatingCue = null,
-                        isSpeaking = false,
-                        activeCue = null,
-                        statusNote = "AI voice error: ${e.localizedMessage ?: "Unable to synthesize speech."}"
-                    )
+                val msg = e.message.orEmpty().lowercase()
+                if ("403" in msg || "app check" in msg || "forbidden" in msg || "attestation" in msg) {
+                    geminiUnavailableThisSession = true
                 }
+                _state.update { it.copy(generatingCue = null) }
+                fallbackToDeviceTtsOrQueue(
+                    cue,
+                    ignoreMasterDisable,
+                    segments,
+                    preview,
+                    reasonNote = "Using device companion voice"
+                )
+            }
+        }
+    }
+
+    private fun fallbackToDeviceTtsOrQueue(
+        cue: AquaVoiceCue,
+        ignoreMasterDisable: Boolean,
+        segments: List<String>,
+        preview: String,
+        reasonNote: String?
+    ) {
+        if (_state.value.ttsReady) {
+            speakOfflineTtsText(
+                segments = segments,
+                pausesMs = cue.defaultPausesAfterMs,
+                cueForUi = cue,
+                previewLabel = preview,
+                overrideStatusNote = reasonNote
+            )
+        } else {
+            pendingSpeechCue = cue to ignoreMasterDisable
+            _state.update {
+                it.copy(
+                    isSpeaking = false,
+                    activeCue = null,
+                    statusNote = reasonNote ?: "Initializing car voice engine..."
+                )
             }
         }
     }
@@ -616,7 +648,8 @@ class AquaVoiceEngine(
         segments: List<String>,
         pausesMs: List<Long>,
         cueForUi: AquaVoiceCue?,
-        previewLabel: String
+        previewLabel: String,
+        overrideStatusNote: String? = null
     ) {
         val current = _state.value
         val engine = tts
@@ -626,27 +659,32 @@ class AquaVoiceEngine(
                 it.copy(
                     isSpeaking = false,
                     activeCue = null,
-                    statusNote = "Offline voice engine unavailable."
+                    statusNote = "Offline voice engine unavailable — attach custom audio or check TTS."
                 )
             }
             return
         }
 
-        if (!hasTransientFocus && !requestTransientFocus()) {
-            _state.update { it.copy(statusNote = "Audio busy with car system") }
-            return
+        // Best-effort ducking; never abort speech if car head-unit MCU denies focus
+        requestTransientFocus()
+
+        val mediaVol = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(1)
+        val effectiveNote = if (mediaVol == 0) {
+            "Car media volume is 0 — turn up volume to hear Aqua"
+        } else {
+            overrideStatusNote ?: "Companion device voice active"
         }
 
         engine.setSpeechRate(current.speechRate)
         engine.setPitch(current.speechPitch)
-        engine.setAudioAttributes(ttsAudioAttributes)
+        runCatching { engine.setAudioAttributes(ttsAudioAttributes) }
 
         _state.update {
             it.copy(
                 isSpeaking = true,
                 activeCue = cueForUi,
                 spokenPreviewText = previewLabel,
-                statusNote = "Offline device voice"
+                statusNote = effectiveNote
             )
         }
 
@@ -657,14 +695,32 @@ class AquaVoiceEngine(
             putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
         }
 
-        // Single cohesive utterance preserves connected conversational intonation without artificial gaps
         val cohesiveTranscript = segments.joinToString(" ")
-        engine.speak(cohesiveTranscript, TextToSpeech.QUEUE_FLUSH, params, uttId)
+        val speakRes = runCatching {
+            engine.speak(cohesiveTranscript, TextToSpeech.QUEUE_FLUSH, params, uttId)
+        }.getOrDefault(TextToSpeech.ERROR)
+
+        if (speakRes == TextToSpeech.ERROR) {
+            finishSpeechSession()
+            _state.update { it.copy(statusNote = "Device TTS playback error — check TTS settings") }
+            return
+        }
+
+        // Guard against car head-unit TTS engines that omit UtteranceProgressListener callbacks
+        ttsTimeoutJob?.cancel()
+        ttsTimeoutJob = scope.launch {
+            delay(14_000L)
+            if (_state.value.isSpeaking && currentFinalUtteranceId == uttId) {
+                finishSpeechSession()
+            }
+        }
     }
 
     fun stopSpeaking(abandonFocus: Boolean = true) {
         activeSpeakJob?.cancel()
         activeSpeakJob = null
+        ttsTimeoutJob?.cancel()
+        ttsTimeoutJob = null
         currentFinalUtteranceId = null
         runCatching { tts?.stop() }
         releaseMediaPlayer()
@@ -783,6 +839,9 @@ class AquaVoiceEngine(
     }
 
     private fun finishSpeechSession() {
+        ttsTimeoutJob?.cancel()
+        ttsTimeoutJob = null
+        currentFinalUtteranceId = null
         releaseMediaPlayer()
         abandonTransientFocus()
         _state.update {

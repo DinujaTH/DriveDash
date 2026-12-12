@@ -70,13 +70,13 @@ fun CarHeadlightStage(
         // Car aspect ratio from car_aqua_orange.png (1100 x 449)
         val imgAspect = carBitmap.width.toFloat() / carBitmap.height.toFloat()
         val carW = if (compactCentered) {
-            (w * 0.78f).coerceAtMost(h * 0.74f * imgAspect)
+            (w * 0.85f).coerceAtMost(h * 0.82f * imgAspect)
         } else {
             (w * 0.58f).coerceAtMost(h * 0.72f * imgAspect)
         }
         val carH = carW / imgAspect
-        val carLeft = if (compactCentered) (w - carW) * 0.45f else w * 0.365f
-        val floorY = if (compactCentered) h * 0.84f else h * 0.855f
+        val carLeft = if (compactCentered) (w - carW) * 0.46f else w * 0.365f
+        val floorY = if (compactCentered) h * 0.82f else h * 0.855f
         val carTop = floorY - carH * 0.968f
 
         // Ambient studio background sweep
@@ -84,23 +84,23 @@ fun CarHeadlightStage(
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFFF97316).copy(alpha = 0.16f),
-                        Color(0xFF7C2D12).copy(alpha = 0.08f),
+                        Color(0xFFF97316).copy(alpha = 0.20f),
+                        Color(0xFF7C2D12).copy(alpha = 0.09f),
                         Color.Transparent
                     ),
-                    center = Offset(carLeft + carW * 0.44f, floorY - carH * 0.30f),
-                    radius = carW * 0.95f
+                    center = Offset(carLeft + carW * 0.44f, floorY - carH * 0.32f),
+                    radius = carW * 0.98f
                 )
             )
         } else {
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFFFFFFFF).copy(alpha = 0.72f),
+                        Color(0xFFFFFFFF).copy(alpha = 0.80f),
                         Color.Transparent
                     ),
                     center = Offset(carLeft + carW * 0.50f, floorY - carH * 0.45f),
-                    radius = carW * 0.92f
+                    radius = carW * 0.95f
                 )
             )
         }
@@ -109,9 +109,9 @@ fun CarHeadlightStage(
         drawRect(
             brush = Brush.verticalGradient(
                 colors = if (headlightsOn) {
-                    listOf(Color.Transparent, Color(0xFF141210), Color(0xFF0A0B0E))
+                    listOf(Color.Transparent, Color(0xFF10131A), Color(0xFF06080D))
                 } else {
-                    listOf(Color.Transparent, Color(0xFFD5DCE6), Color(0xFFC4CED9))
+                    listOf(Color.Transparent, Color(0xFFD0DAE6), Color(0xFFBDCAD9))
                 },
                 startY = floorY - 10f,
                 endY = h
@@ -120,15 +120,29 @@ fun CarHeadlightStage(
             size = Size(w, h - (floorY - 10f))
         )
 
+        // Subtle showroom floor horizon hairline
+        drawLine(
+            brush = Brush.horizontalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    (if (headlightsOn) Color(0xFF64748B) else Color(0xFFFFFFFF)).copy(alpha = if (headlightsOn) 0.28f else 0.55f),
+                    Color.Transparent
+                )
+            ),
+            start = Offset(0f, floorY),
+            end = Offset(w, floorY),
+            strokeWidth = 1.5f
+        )
+
         // Warm amber floor glow strip beneath the car
         drawOval(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFFFB923C).copy(alpha = if (headlightsOn) 0.28f else 0.14f),
+                    Color(0xFFFB923C).copy(alpha = if (headlightsOn) 0.30f else 0.15f),
                     Color.Transparent
                 ),
                 center = Offset(carLeft + carW * 0.50f, floorY + 4f),
-                radius = carW * 0.60f
+                radius = carW * 0.62f
             ),
             topLeft = Offset(carLeft - carW * 0.06f, floorY - carH * 0.08f),
             size = Size(carW * 1.15f, carH * 0.28f)

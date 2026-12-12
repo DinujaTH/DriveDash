@@ -11,6 +11,7 @@ import com.example.data.PrefsStore
 import com.example.location.GpsSpeedTripTracker
 import com.example.media.AquaVoiceEngine
 import com.example.media.CarMusicController
+import com.example.media.DiscoveredStorageFolder
 import com.example.model.AquaVoiceCue
 import com.example.model.AquaVoiceState
 import com.example.model.DashboardThemeStyle
@@ -74,6 +75,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     val isDefaultLauncher: StateFlow<Boolean> = _isDefaultLauncher.asStateFlow()
 
     val musicState: StateFlow<MusicPlayerState> = musicController.state
+    val discoveredFolders: StateFlow<List<DiscoveredStorageFolder>> = musicController.discoveredFolders
     val speedState: StateFlow<SpeedTripState> = speedTracker.state
     val navTurnState: StateFlow<NavTurnState> = NavTurnBus.turnState
     val voiceState: StateFlow<AquaVoiceState> = voiceEngine.state
@@ -168,6 +170,10 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     // Music actions
     fun addMusicFolder(treeUri: Uri) = musicController.addMusicFolder(treeUri)
     fun addMusicFiles(uris: List<Uri>) = musicController.addMusicFiles(uris)
+    fun scanUsbAndInternalFolders(fromFallbackPicker: Boolean = false) =
+        musicController.scanReadableStorageFolders(fromFallbackPicker)
+    fun addLocalMusicFolder(dirPath: String) = musicController.addLocalMusicFolder(dirPath)
+    fun reportMusicPickerNote(note: String) = musicController.reportPickerNote(note)
     fun rescanFolders() = musicController.rescanSavedFolders()
     fun clearPlaylist() = musicController.clearPlaylist()
     fun togglePlayPause() = musicController.togglePlayPause()

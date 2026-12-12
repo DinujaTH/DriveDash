@@ -4,12 +4,20 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.example.model.AudioTrack
 import com.example.model.SavedFolder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+
+data class DiscoveredStorageFolder(
+    val path: String,
+    val name: String,
+    val trackCount: Int
+)
 
 object MusicScanner {
 
@@ -24,9 +32,20 @@ object MusicScanner {
         context: Context,
         treeUri: Uri
     ): Pair<SavedFolder, List<AudioTrack>> = withContext(Dispatchers.IO) {
+        if (treeUri.scheme == "file" && !treeUri.path.isNullOrBlank()) {
+            return@withContext scanLocalDirectory(treeUri.path!!)
+        }
+
         tryTakePersistablePermission(context.contentResolver, treeUri)
 
-        val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }
+            .getOrElse {
+                runCatching { DocumentsContract.getDocumentId(treeUri) }.getOrNull().orEmpty()
+            }
+        if (rootDocId.isBlank()) {
+            return@withContext SavedFolder(uri = treeUri.toString(), name = "Music Folder") to emptyList()
+        }
+
         val rootFolderName = resolveFolderDisplayName(context.contentResolver, treeUri, rootDocId)
         val tracks = ArrayList<AudioTrack>(64)
 
@@ -79,6 +98,95 @@ object MusicScanner {
         SavedFolder(uri = treeUri.toString(), name = rootFolderName) to sorted
     }
 
+    /**
+     * Fallback direct storage scanner for car head units whose ROM omits or disables DocumentsUI.
+     * Safely skips directories that are unreadable under scoped storage.
+     */
+    suspend fun discoverReadableMusicFolders(): List<DiscoveredStorageFolder> = withContext(Dispatchers.IO) {
+        val candidateRoots = LinkedHashSet<File>()
+        runCatching {
+            candidateRoots.add(Environment.getExternalStorageDirectory())
+            candidateRoots.add(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC))
+            candidateRoots.add(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS))
+        }
+        listOf("/storage", "/mnt", "/mnt/media_rw", "/mnt/usb_storage", "/mnt/udisk").forEach { path ->
+            val dir = File(path)
+            if (dir.exists() && dir.isDirectory && dir.canRead()) {
+                candidateRoots.add(dir)
+                dir.listFiles()?.filter { it.isDirectory && it.canRead() && !it.name.startsWith(".") }
+                    ?.forEach { sub -> candidateRoots.add(sub) }
+            }
+        }
+
+        val discovered = LinkedHashMap<String, DiscoveredStorageFolder>()
+        val queue = ArrayDeque<Pair<File, Int>>()
+        candidateRoots.filter { it.exists() && it.isDirectory && it.canRead() }.forEach {
+            queue.add(it to 0)
+        }
+        val visited = HashSet<String>()
+
+        while (queue.isNotEmpty() && discovered.size < 40) {
+            val (dir, depth) = queue.removeFirst()
+            val canonical = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+            if (!visited.add(canonical)) continue
+            if (dir.name.equals("Android", ignoreCase = true) || dir.name.startsWith(".")) continue
+
+            val children = runCatching { dir.listFiles() }.getOrNull() ?: continue
+            var audioCount = 0
+            for (child in children) {
+                if (child.isFile && isSupportedAudio(child.name, "")) {
+                    audioCount++
+                } else if (child.isDirectory && depth < 3 && !child.name.startsWith(".")) {
+                    queue.add(child to (depth + 1))
+                }
+            }
+            if (audioCount > 0) {
+                val label = dir.name.ifBlank { canonical }
+                discovered[canonical] = DiscoveredStorageFolder(
+                    path = canonical,
+                    name = label,
+                    trackCount = audioCount
+                )
+            }
+        }
+
+        discovered.values.sortedByDescending { it.trackCount }
+    }
+
+    suspend fun scanLocalDirectory(dirPath: String): Pair<SavedFolder, List<AudioTrack>> = withContext(Dispatchers.IO) {
+        val root = File(dirPath)
+        val rootName = root.name.ifBlank { "Music Folder" }
+        val tracks = ArrayList<AudioTrack>(64)
+        if (!root.exists() || !root.isDirectory || !root.canRead()) {
+            return@withContext SavedFolder(uri = Uri.fromFile(root).toString(), name = rootName) to emptyList()
+        }
+
+        val queue = ArrayDeque<Pair<File, Int>>()
+        queue.add(root to 0)
+        while (queue.isNotEmpty() && tracks.size < MAX_TRACKS_PER_SCAN) {
+            val (dir, depth) = queue.removeFirst()
+            val folderLabel = dir.name.ifBlank { rootName }
+            val files = runCatching { dir.listFiles() }.getOrNull() ?: continue
+            for (f in files) {
+                if (tracks.size >= MAX_TRACKS_PER_SCAN) break
+                if (f.name.startsWith(".")) continue
+                if (f.isDirectory && depth < MAX_DEPTH) {
+                    queue.add(f to (depth + 1))
+                } else if (f.isFile && isSupportedAudio(f.name, "")) {
+                    tracks.add(
+                        AudioTrack(
+                            uri = Uri.fromFile(f).toString(),
+                            title = cleanTitleFromFilename(f.name),
+                            subtitle = folderLabel
+                        )
+                    )
+                }
+            }
+        }
+        val sorted = tracks.sortedWith(compareBy({ it.subtitle.lowercase() }, { it.title.lowercase() }))
+        SavedFolder(uri = Uri.fromFile(root).toString(), name = rootName) to sorted
+    }
+
     suspend fun resolvePickedFiles(
         context: Context,
         uris: List<Uri>
@@ -87,7 +195,7 @@ object MusicScanner {
         uris.mapNotNull { uri ->
             tryTakePersistablePermission(resolver, uri)
             val name = queryDisplayName(resolver, uri) ?: uri.lastPathSegment ?: "Audio Track"
-            val mime = resolver.getType(uri).orEmpty()
+            val mime = runCatching { resolver.getType(uri) }.getOrNull().orEmpty()
             if (isSupportedAudio(name, mime) || mime.isEmpty()) {
                 AudioTrack(
                     uri = uri.toString(),

@@ -56,7 +56,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.media.DiscoveredStorageFolder
 import com.example.model.AudioTrack
 import com.example.model.MusicPlayerState
 import com.example.model.RepeatMode
@@ -71,8 +73,11 @@ import java.util.Locale
 @Composable
 fun MusicPlayerPanel(
     state: MusicPlayerState,
+    discoveredFolders: List<DiscoveredStorageFolder>,
     onAddFolder: () -> Unit,
     onAddFiles: () -> Unit,
+    onScanStorageFolders: () -> Unit,
+    onSelectLocalFolder: (String) -> Unit,
     onRescanFolders: () -> Unit,
     onClearPlaylist: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -301,15 +306,15 @@ fun MusicPlayerPanel(
                 }
             }
 
-            // Prominent Add Folder + Add Files (Batch Multi-select)
+            // Prominent Add Folder + Add Files + Scan USB / Storage
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
                     onClick = onAddFolder,
                     colors = ButtonDefaults.buttonColors(containerColor = palette.accentCyan),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
@@ -321,13 +326,13 @@ fun MusicPlayerPanel(
                         tint = Color.White,
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text("Add Music Folder", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add Folder", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
 
                 OutlinedButton(
                     onClick = onAddFiles,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
@@ -339,8 +344,76 @@ fun MusicPlayerPanel(
                         tint = palette.accentCyan,
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text("Add Multiple Files", color = palette.textPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add Files", color = palette.textPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+
+                OutlinedButton(
+                    onClick = onScanStorageFolders,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("scan_storage_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Folder,
+                        contentDescription = "Scan USB or storage folders",
+                        tint = palette.accentAmber,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Scan USB", color = palette.textPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+
+            if (discoveredFolders.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.surfaceElevated)
+                        .border(1.dp, palette.accentCyan.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Detected USB / Internal Folders (Tap to Load)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accentCyan
+                    )
+                    discoveredFolders.take(4).forEach { folder ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.surface)
+                                .clickable { onSelectLocalFolder(folder.path) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Filled.Folder, contentDescription = null, tint = palette.accentAmber, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = folder.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "${folder.trackCount} songs • Load",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = palette.accentCyan
+                            )
+                        }
+                    }
                 }
             }
 
@@ -370,7 +443,7 @@ fun MusicPlayerPanel(
                     text = state.statusNote,
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.accentCyan,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
