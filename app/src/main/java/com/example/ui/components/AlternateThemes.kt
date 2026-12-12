@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -281,26 +282,26 @@ fun SplitRailContent(
         modifier = modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Vertical Side Launcher Rail (Screenshot 7 style)
+        // Vertical Side Launcher Rail (9-inch car screen friendly)
         Column(
             modifier = Modifier
-                .width(68.dp)
+                .width(76.dp)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(20.dp))
                 .background(palette.surface.copy(alpha = 0.94f))
                 .border(1.dp, palette.border, RoundedCornerShape(20.dp))
-                .padding(vertical = 10.dp),
-            verticalArrangement = Arrangement.SpaceEvenly,
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            RailIconBtn(Icons.Filled.Home, "Home", true) {}
-            RailIconBtn(Icons.Filled.Navigation, "Maps", false, onLaunchMaps)
-            RailIconBtn(Icons.Filled.LibraryMusic, "Music", false, onOpenMusic)
-            RailIconBtn(Icons.Filled.Phone, "Phone", false, onLaunchPhone)
-            RailIconBtn(Icons.Filled.Radio, "Radio", false, onLaunchRadio)
-            RailIconBtn(Icons.Filled.PlayCircleOutline, "Video", false, onLaunchVideo)
-            RailIconBtn(Icons.Filled.Apps, "Apps", false, onOpenApps)
-            RailIconBtn(Icons.Filled.Settings, "Settings", false, onOpenSettings)
+            RailIconBtn(Icons.Filled.Home, "Home", true, Modifier.weight(1f).fillMaxWidth()) {}
+            RailIconBtn(Icons.Filled.Navigation, "Maps", false, Modifier.weight(1f).fillMaxWidth(), onLaunchMaps)
+            RailIconBtn(Icons.Filled.LibraryMusic, "Music", false, Modifier.weight(1f).fillMaxWidth(), onOpenMusic)
+            RailIconBtn(Icons.Filled.Phone, "Phone", false, Modifier.weight(1f).fillMaxWidth(), onLaunchPhone)
+            RailIconBtn(Icons.Filled.Radio, "Radio", false, Modifier.weight(1f).fillMaxWidth(), onLaunchRadio)
+            RailIconBtn(Icons.Filled.PlayCircleOutline, "Video", false, Modifier.weight(1f).fillMaxWidth(), onLaunchVideo)
+            RailIconBtn(Icons.Filled.Apps, "Apps", false, Modifier.weight(1f).fillMaxWidth(), onOpenApps)
+            RailIconBtn(Icons.Filled.Settings, "Settings", false, Modifier.weight(1f).fillMaxWidth(), onOpenSettings)
         }
 
         // Left-Center Column: Aqua Spotlight + Speed/Trip Card
@@ -660,22 +661,41 @@ private fun RailIconBtn(
     icon: ImageVector,
     label: String,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val palette = LocalCockpitPalette.current
-    Box(
-        modifier = Modifier
-            .size(46.dp)
+    Column(
+        modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) palette.accentCyan.copy(alpha = 0.2f) else Color.Transparent)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
+            .background(if (selected) palette.accentCyan.copy(alpha = 0.22f) else Color.Transparent)
+            .border(
+                width = if (selected) 1.dp else 0.dp,
+                color = if (selected) palette.accentCyan.copy(alpha = 0.55f) else Color.Transparent,
+                shape = RoundedCornerShape(14.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (selected) palette.accentCyan else palette.textSecondary,
-            modifier = Modifier.size(22.dp)
+            tint = if (selected) palette.accentCyan else palette.textPrimary,
+            modifier = Modifier.size(23.dp)
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            ),
+            color = if (selected) palette.accentCyan else palette.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Clip
         )
     }
 }
@@ -755,25 +775,25 @@ fun MapSplitContent(
         modifier = modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Left Vertical System Rail (matching reference screenshot)
+        // 1. Left Vertical System Rail (9-inch car screen friendly)
         Column(
             modifier = Modifier
-                .width(62.dp)
+                .width(76.dp)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(22.dp))
                 .background(palette.surface.copy(alpha = 0.94f))
                 .border(1.dp, palette.border, RoundedCornerShape(22.dp))
-                .padding(vertical = 10.dp),
-            verticalArrangement = Arrangement.SpaceEvenly,
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            RailIconBtn(Icons.Filled.Radio, "Radio", false, onLaunchRadio)
-            RailIconBtn(Icons.Filled.Phone, "Phone", false, onLaunchPhone)
-            RailIconBtn(Icons.Filled.CameraAlt, "Camera", false, onLaunchCamera)
-            RailIconBtn(Icons.Filled.Navigation, "Maps", false, onLaunchMaps)
-            RailIconBtn(Icons.Filled.LibraryMusic, "Music", false, onOpenMusic)
-            RailIconBtn(Icons.Filled.Settings, "Settings", false, onOpenSettings)
-            RailIconBtn(Icons.Filled.Apps, "Apps", false, onOpenApps)
+            RailIconBtn(Icons.Filled.Radio, "Radio", false, Modifier.weight(1f).fillMaxWidth(), onLaunchRadio)
+            RailIconBtn(Icons.Filled.Phone, "Phone", false, Modifier.weight(1f).fillMaxWidth(), onLaunchPhone)
+            RailIconBtn(Icons.Filled.CameraAlt, "Camera", false, Modifier.weight(1f).fillMaxWidth(), onLaunchCamera)
+            RailIconBtn(Icons.Filled.Navigation, "Maps", false, Modifier.weight(1f).fillMaxWidth(), onLaunchMaps)
+            RailIconBtn(Icons.Filled.LibraryMusic, "Music", false, Modifier.weight(1f).fillMaxWidth(), onOpenMusic)
+            RailIconBtn(Icons.Filled.Settings, "Settings", false, Modifier.weight(1f).fillMaxWidth(), onOpenSettings)
+            RailIconBtn(Icons.Filled.Apps, "Apps", false, Modifier.weight(1f).fillMaxWidth(), onOpenApps)
         }
 
         // 2. Left Half: Car Visual + GPS Speed + 2 System Detail Cards
@@ -1026,21 +1046,25 @@ fun MapSplitContent(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .heightIn(min = 44.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(palette.surfaceElevated)
                                     .clickable(onClick = onAddFolder)
-                                    .padding(vertical = 6.dp),
+                                    .padding(vertical = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("+ Folder", style = MaterialTheme.typography.labelSmall, color = palette.accentCyan)
+                                Text("+ Folder", style = MaterialTheme.typography.labelMedium, color = palette.accentCyan)
                             }
                         } else {
-                            IconButton(onClick = onPreviousTrack, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
+                            IconButton(
+                                onClick = onPreviousTrack,
+                                modifier = Modifier.size(44.dp).minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous", tint = palette.textPrimary, modifier = Modifier.size(24.dp))
                             }
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(46.dp)
                                     .clip(CircleShape)
                                     .background(Color.White)
                                     .clickable(onClick = onTogglePlayPause),
@@ -1050,11 +1074,14 @@ fun MapSplitContent(
                                     imageVector = if (musicState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                     contentDescription = "Play or pause",
                                     tint = Color(0xFF0F172A),
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(24.dp)
                                 )
                             }
-                            IconButton(onClick = onNextTrack, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Filled.SkipNext, contentDescription = "Next", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
+                            IconButton(
+                                onClick = onNextTrack,
+                                modifier = Modifier.size(44.dp).minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Filled.SkipNext, contentDescription = "Next", tint = palette.textPrimary, modifier = Modifier.size(24.dp))
                             }
                             val dur = musicState.durationMs.coerceAtLeast(1L)
                             val frac = (musicState.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)

@@ -1,6 +1,9 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -19,6 +22,8 @@ import com.example.model.SpeedUnit
 import com.example.model.ThemeAccent
 import com.example.model.WelcomeGreetingMode
 import com.example.service.NavTurnBus
+import com.example.system.HeadlightSyncMonitor
+import com.example.system.HeadlightSyncStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -36,10 +41,12 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     private val musicController = CarMusicController(application, prefsStore, viewModelScope)
     private val speedTracker = GpsSpeedTripTracker(application, prefsStore, viewModelScope)
     private val voiceEngine = AquaVoiceEngine(application, prefsStore, viewModelScope)
+    private val headlightSyncMonitor = HeadlightSyncMonitor(application, prefsStore, viewModelScope)
 
-    private val _systemNightMode = MutableStateFlow(false)
     private val _headlightMode = MutableStateFlow(prefsStore.getHeadlightMode())
     val headlightMode: StateFlow<HeadlightMode> = _headlightMode.asStateFlow()
+
+    val headlightSyncStatus: StateFlow<HeadlightSyncStatus> = headlightSyncMonitor.status
 
     private val _themeStyle = MutableStateFlow(prefsStore.getThemeStyle())
     val themeStyle: StateFlow<DashboardThemeStyle> = _themeStyle.asStateFlow()
@@ -48,11 +55,11 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     val themeAccent: StateFlow<ThemeAccent> = _themeAccent.asStateFlow()
 
     val isHeadlightsOn: StateFlow<Boolean> = combine(
-        _systemNightMode,
+        headlightSyncMonitor.status,
         _headlightMode
-    ) { sysNight, mode ->
+    ) { sync, mode ->
         when (mode) {
-            HeadlightMode.AUTO -> sysNight
+            HeadlightMode.AUTO -> sync.isCarNightActive
             HeadlightMode.ON -> true
             HeadlightMode.OFF -> false
         }
@@ -62,6 +69,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         NavTurnBus.isNotificationAccessEnabled(application)
     )
     val isNotificationAccessEnabled: StateFlow<Boolean> = _isNotificationAccessEnabled.asStateFlow()
+
+    private val _isDefaultLauncher = MutableStateFlow(checkIsDefaultLauncher(application))
+    val isDefaultLauncher: StateFlow<Boolean> = _isDefaultLauncher.asStateFlow()
 
     val musicState: StateFlow<MusicPlayerState> = musicController.state
     val speedState: StateFlow<SpeedTripState> = speedTracker.state
@@ -103,13 +113,26 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         voiceEngine.onDashboardStarted()
     }
 
-    fun setSystemNightMode(isNight: Boolean) {
-        _systemNightMode.value = isNight
+    fun onConfigurationChanged(config: Configuration) {
+        headlightSyncMonitor.onConfigurationChanged(config)
     }
 
     fun refreshSystemPermissions() {
         speedTracker.refreshPermissionAndStart()
+        headlightSyncMonitor.refresh()
         _isNotificationAccessEnabled.value = NavTurnBus.isNotificationAccessEnabled(getApplication())
+        _isDefaultLauncher.value = checkIsDefaultLauncher(getApplication())
+    }
+
+    fun setBrightnessHeadlightSync(enabled: Boolean) = headlightSyncMonitor.setBrightnessSyncEnabled(enabled)
+    fun setDuskScheduleSync(enabled: Boolean) = headlightSyncMonitor.setDuskScheduleEnabled(enabled)
+
+    private fun checkIsDefaultLauncher(app: Application): Boolean {
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val resolved = runCatching {
+            app.packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        }.getOrNull()
+        return resolved?.activityInfo?.packageName == app.packageName
     }
 
     fun cycleHeadlightMode() {
@@ -188,6 +211,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     override fun onCleared() {
         super.onCleared()
+        headlightSyncMonitor.release()
         voiceEngine.release()
         musicController.release()
         speedTracker.stopTracking()

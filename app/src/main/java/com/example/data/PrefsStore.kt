@@ -24,6 +24,16 @@ class PrefsStore(context: Context) {
         prefs.edit().putString(KEY_HEADLIGHT_MODE, mode.name).apply()
     }
 
+    fun isBrightnessHeadlightSyncEnabled(): Boolean = prefs.getBoolean(KEY_BRIGHTNESS_HEADLIGHT_SYNC, true)
+    fun setBrightnessHeadlightSyncEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BRIGHTNESS_HEADLIGHT_SYNC, enabled).apply()
+    }
+
+    fun isDuskScheduleSyncEnabled(): Boolean = prefs.getBoolean(KEY_DUSK_SCHEDULE_SYNC, true)
+    fun setDuskScheduleSyncEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DUSK_SCHEDULE_SYNC, enabled).apply()
+    }
+
     fun getThemeStyle(): DashboardThemeStyle {
         val raw = prefs.getString(KEY_THEME_STYLE, DashboardThemeStyle.MAP_SPLIT.name)
         return runCatching { DashboardThemeStyle.valueOf(raw ?: DashboardThemeStyle.MAP_SPLIT.name) }
@@ -282,6 +292,8 @@ class PrefsStore(context: Context) {
     companion object {
         private const val PREFS_NAME = "drivedash_prefs"
         private const val KEY_HEADLIGHT_MODE = "headlight_mode"
+        private const val KEY_BRIGHTNESS_HEADLIGHT_SYNC = "brightness_headlight_sync"
+        private const val KEY_DUSK_SCHEDULE_SYNC = "dusk_schedule_sync"
         private const val KEY_THEME_STYLE = "theme_style"
         private const val KEY_THEME_ACCENT = "theme_accent"
         private const val KEY_SPEED_UNIT = "speed_unit"

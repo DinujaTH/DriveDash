@@ -55,18 +55,20 @@ class MainActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        updateSystemNightState(resources.configuration)
+        viewModel.onConfigurationChanged(resources.configuration)
 
         setContent {
             val themeStyle by viewModel.themeStyle.collectAsStateWithLifecycle()
             val themeAccent by viewModel.themeAccent.collectAsStateWithLifecycle()
             val headlightsOn by viewModel.isHeadlightsOn.collectAsStateWithLifecycle()
             val headlightMode by viewModel.headlightMode.collectAsStateWithLifecycle()
+            val headlightSyncStatus by viewModel.headlightSyncStatus.collectAsStateWithLifecycle()
             val musicState by viewModel.musicState.collectAsStateWithLifecycle()
             val speedState by viewModel.speedState.collectAsStateWithLifecycle()
             val navState by viewModel.navTurnState.collectAsStateWithLifecycle()
             val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
             val isNavSyncEnabled by viewModel.isNotificationAccessEnabled.collectAsStateWithLifecycle()
+            val isDefaultLauncher by viewModel.isDefaultLauncher.collectAsStateWithLifecycle()
 
             var pendingVoiceCueTarget by remember { mutableStateOf<AquaVoiceCue?>(null) }
 
@@ -120,15 +122,20 @@ class MainActivity : ComponentActivity() {
                     themeAccent = themeAccent,
                     headlightsOn = headlightsOn,
                     headlightMode = headlightMode,
+                    headlightSyncStatus = headlightSyncStatus,
                     musicState = musicState,
                     speedState = speedState,
                     navState = navState,
                     voiceState = voiceState,
                     isNotificationAccessEnabled = isNavSyncEnabled,
+                    isDefaultLauncher = isDefaultLauncher,
                     onSelectThemeStyle = viewModel::setThemeStyle,
                     onSelectThemeAccent = viewModel::setThemeAccent,
                     onCycleHeadlightMode = viewModel::cycleHeadlightMode,
                     onSetHeadlightMode = viewModel::setHeadlightMode,
+                    onSetBrightnessHeadlightSync = viewModel::setBrightnessHeadlightSync,
+                    onSetDuskScheduleSync = viewModel::setDuskScheduleSync,
+                    onOpenLauncherSettings = { openDefaultLauncherSettings() },
                     onAddFolder = { folderPickerLauncher.launch(null) },
                     onAddFiles = { multiFilePickerLauncher.launch(arrayOf("audio/*")) },
                     onRescanFolders = viewModel::rescanFolders,
@@ -200,12 +207,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        updateSystemNightState(newConfig)
+        viewModel.onConfigurationChanged(newConfig)
     }
 
-    private fun updateSystemNightState(config: Configuration) {
-        val nightMask = config.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        viewModel.setSystemNightMode(nightMask == Configuration.UI_MODE_NIGHT_YES)
+    private fun openDefaultLauncherSettings() {
+        val homeSettingsIntent = Intent(Settings.ACTION_HOME_SETTINGS)
+        if (runCatching { startActivity(homeSettingsIntent) }.isSuccess) return
+
+        val defaultAppsIntent = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+        if (runCatching { startActivity(defaultAppsIntent) }.isSuccess) return
+
+        val homePicker = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        runCatching {
+            startActivity(Intent.createChooser(homePicker, "Set DriveDash as Default Car Launcher"))
+        }
     }
 
     private fun openNotificationListenerSettings() {

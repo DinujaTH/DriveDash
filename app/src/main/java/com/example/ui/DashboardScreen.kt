@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -81,6 +82,7 @@ import com.example.model.SpeedTripState
 import com.example.model.SpeedUnit
 import com.example.model.ThemeAccent
 import com.example.model.WelcomeGreetingMode
+import com.example.system.HeadlightSyncStatus
 import com.example.ui.components.AquaVoicePanel
 import com.example.ui.components.CarAppsGrid
 import com.example.ui.components.CarHeadlightStage
@@ -112,15 +114,20 @@ fun DashboardScreen(
     themeAccent: ThemeAccent,
     headlightsOn: Boolean,
     headlightMode: HeadlightMode,
+    headlightSyncStatus: HeadlightSyncStatus,
     musicState: MusicPlayerState,
     speedState: SpeedTripState,
     navState: NavTurnState,
     voiceState: AquaVoiceState,
     isNotificationAccessEnabled: Boolean,
+    isDefaultLauncher: Boolean,
     onSelectThemeStyle: (DashboardThemeStyle) -> Unit,
     onSelectThemeAccent: (ThemeAccent) -> Unit,
     onCycleHeadlightMode: () -> Unit,
     onSetHeadlightMode: (HeadlightMode) -> Unit,
+    onSetBrightnessHeadlightSync: (Boolean) -> Unit,
+    onSetDuskScheduleSync: (Boolean) -> Unit,
+    onOpenLauncherSettings: () -> Unit,
     onAddFolder: () -> Unit,
     onAddFiles: () -> Unit,
     onRescanFolders: () -> Unit,
@@ -193,6 +200,9 @@ fun DashboardScreen(
 
     BackHandler(enabled = activeTab != CarScreenTab.COCKPIT) {
         activeTab = CarScreenTab.COCKPIT
+    }
+    BackHandler(enabled = activeTab == CarScreenTab.COCKPIT) {
+        // Consume back press when DriveDash acts as the Car Home Launcher
     }
 
     Box(
@@ -431,16 +441,21 @@ fun DashboardScreen(
                             themeStyle = themeStyle,
                             themeAccent = themeAccent,
                             headlightMode = headlightMode,
+                            headlightSyncStatus = headlightSyncStatus,
                             speedUnit = speedState.speedUnit,
                             speedLimitDisplay = speedState.speedLimitDisplay,
                             chimeEnabled = speedState.chimeEnabled,
                             isNavSyncEnabled = isNotificationAccessEnabled,
+                            isDefaultLauncher = isDefaultLauncher,
                             voiceEnabled = voiceState.enabled,
                             voiceOwnerName = voiceState.ownerName,
                             onClose = { activeTab = CarScreenTab.COCKPIT },
                             onSelectThemeStyle = onSelectThemeStyle,
                             onSelectThemeAccent = onSelectThemeAccent,
                             onSelectHeadlightMode = onSetHeadlightMode,
+                            onSetBrightnessHeadlightSync = onSetBrightnessHeadlightSync,
+                            onSetDuskScheduleSync = onSetDuskScheduleSync,
+                            onOpenLauncherSettings = onOpenLauncherSettings,
                             onSelectSpeedUnit = onSetSpeedUnit,
                             onAdjustSpeedLimit = onAdjustSpeedLimit,
                             onToggleChime = onSetChimeEnabled,
@@ -544,28 +559,36 @@ private fun CarTopStatusBar(
             .fillMaxWidth()
             .padding(horizontal = 4.dp)
     ) {
-        // Left: Home icon + Date
+        // Left: Large Home Pill + Date
         Row(
             modifier = Modifier.align(Alignment.CenterStart),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            IconButton(
-                onClick = onHomeClick,
+            Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .minimumInteractiveComponentSize()
-                    .testTag("home_button")
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(if (isOnHome) palette.accentCyan.copy(alpha = 0.2f) else palette.surfaceElevated)
+                    .border(
+                        width = if (isOnHome) 1.5.dp else 1.dp,
+                        color = if (isOnHome) palette.accentCyan else palette.border,
+                        shape = CircleShape
+                    )
+                    .clickable(onClick = onHomeClick)
+                    .testTag("home_button"),
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Filled.Home,
                     contentDescription = "Cockpit Home",
-                    tint = if (isOnHome) palette.accentCyan else palette.textSecondary
+                    tint = if (isOnHome) palette.accentCyan else palette.textPrimary,
+                    modifier = Modifier.size(26.dp)
                 )
             }
             Text(
                 text = dateStr,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
                 color = palette.textSecondary
             )
         }
@@ -574,69 +597,77 @@ private fun CarTopStatusBar(
         Text(
             text = clockStr,
             fontFamily = GaugeMonoFontFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = 26.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 27.sp,
             color = palette.textPrimary,
             modifier = Modifier.align(Alignment.Center)
         )
 
-        // Right: Aqua Voice Pill + Night/Day Pill + Apps + Settings
+        // Right: Larger 9-inch friendly Aqua Voice Pill + Night/Day Pill + Apps + Settings
         Row(
             modifier = Modifier.align(Alignment.CenterEnd),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(24.dp))
                     .background(
-                        if (isVoiceSpeaking || isOnVoice) palette.accentCyan.copy(alpha = 0.22f)
-                        else palette.surface
+                        if (isVoiceSpeaking || isOnVoice) palette.accentCyan.copy(alpha = 0.24f)
+                        else palette.surfaceElevated
                     )
                     .border(
-                        width = 1.dp,
+                        width = 1.5.dp,
                         color = if (isVoiceSpeaking || isOnVoice) palette.accentCyan else palette.border,
-                        shape = RoundedCornerShape(20.dp)
+                        shape = RoundedCornerShape(24.dp)
                     )
                     .clickable(onClick = onOpenVoice)
-                    .padding(horizontal = 11.dp, vertical = 7.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
                     .testTag("aqua_voice_button"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
                     imageVector = Icons.Filled.RecordVoiceOver,
                     contentDescription = stringResource(R.string.cd_aqua_voice),
                     tint = if (voiceEnabled) palette.accentCyan else palette.textSecondary,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(22.dp)
                 )
                 Text(
                     text = if (isVoiceSpeaking) "AQUA • SPEAKING" else "AQUA",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
                     color = if (isVoiceSpeaking || isOnVoice) palette.accentCyan else palette.textPrimary
                 )
             }
 
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(palette.surface)
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(
+                        if (headlightsOn) palette.accentCyan.copy(alpha = 0.16f)
+                        else palette.surfaceElevated
+                    )
                     .border(
-                        width = 1.dp,
-                        color = if (headlightsOn) palette.accentCyan.copy(alpha = 0.45f) else palette.border,
-                        shape = RoundedCornerShape(20.dp)
+                        width = 1.5.dp,
+                        color = if (headlightsOn) palette.accentCyan.copy(alpha = 0.65f) else palette.accentAmber.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(24.dp)
                     )
                     .clickable(onClick = onCycleHeadlightMode)
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
                     .testTag("headlights_toggle_button"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
                     imageVector = if (headlightsOn) Icons.Filled.DarkMode else Icons.Outlined.WbSunny,
                     contentDescription = stringResource(R.string.cd_headlights_toggle),
                     tint = if (headlightsOn) palette.accentCyan else palette.accentAmber,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(22.dp)
                 )
                 Text(
                     text = when (headlightMode) {
@@ -644,26 +675,65 @@ private fun CarTopStatusBar(
                         HeadlightMode.ON -> "NIGHT"
                         HeadlightMode.OFF -> "DAY"
                     },
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
                     color = palette.textPrimary
+                )
+                if (headlightMode == HeadlightMode.AUTO) {
+                    Text(
+                        text = "AUTO",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = if (headlightsOn) palette.accentCyan else palette.accentAmber,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(palette.background.copy(alpha = 0.65f))
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.surfaceElevated)
+                    .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+                    .clickable(onClick = onOpenApps)
+                    .testTag("apps_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Apps,
+                    contentDescription = "Apps",
+                    tint = palette.textPrimary,
+                    modifier = Modifier.size(24.dp)
                 )
             }
 
-            IconButton(
-                onClick = onOpenApps,
-                modifier = Modifier.size(40.dp).minimumInteractiveComponentSize()
-            ) {
-                Icon(Icons.Filled.Apps, contentDescription = "Apps", tint = palette.textSecondary)
-            }
-
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.size(40.dp).minimumInteractiveComponentSize().testTag("settings_button")
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (isOnSettings) palette.accentCyan.copy(alpha = 0.2f) else palette.surfaceElevated)
+                    .border(
+                        width = if (isOnSettings) 1.5.dp else 1.dp,
+                        color = if (isOnSettings) palette.accentCyan else palette.border,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    .clickable(onClick = onOpenSettings)
+                    .testTag("settings_button"),
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Filled.Settings,
                     contentDescription = stringResource(R.string.cd_settings),
-                    tint = if (isOnSettings) palette.accentCyan else palette.textSecondary
+                    tint = if (isOnSettings) palette.accentCyan else palette.textPrimary,
+                    modifier = Modifier.size(24.dp)
                 )
             }
         }
@@ -694,11 +764,11 @@ private fun CarBottomDock(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(68.dp)
+            .height(76.dp)
             .clip(shape)
             .background(palette.surface.copy(alpha = 0.94f))
             .border(1.dp, palette.border, shape)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -754,26 +824,26 @@ private fun CarBottomDock(
             if (musicState.tracks.isEmpty()) {
                 IconButton(
                     onClick = onAddFolder,
-                    modifier = Modifier.size(42.dp).minimumInteractiveComponentSize().testTag("dock_add_folder")
+                    modifier = Modifier.size(48.dp).minimumInteractiveComponentSize().testTag("dock_add_folder")
                 ) {
-                    Icon(Icons.Filled.CreateNewFolder, contentDescription = "Add Folder", tint = palette.accentCyan)
+                    Icon(Icons.Filled.CreateNewFolder, contentDescription = "Add Folder", tint = palette.accentCyan, modifier = Modifier.size(24.dp))
                 }
                 IconButton(
                     onClick = onAddFiles,
-                    modifier = Modifier.size(42.dp).minimumInteractiveComponentSize().testTag("dock_add_files")
+                    modifier = Modifier.size(48.dp).minimumInteractiveComponentSize().testTag("dock_add_files")
                 ) {
-                    Icon(Icons.Filled.AudioFile, contentDescription = "Add Files", tint = palette.textPrimary)
+                    Icon(Icons.Filled.AudioFile, contentDescription = "Add Files", tint = palette.textPrimary, modifier = Modifier.size(24.dp))
                 }
             } else {
                 IconButton(
                     onClick = onPreviousTrack,
-                    modifier = Modifier.size(40.dp).minimumInteractiveComponentSize().testTag("dock_prev")
+                    modifier = Modifier.size(48.dp).minimumInteractiveComponentSize().testTag("dock_prev")
                 ) {
-                    Icon(Icons.Filled.SkipPrevious, contentDescription = stringResource(R.string.cd_previous_track), tint = palette.textPrimary)
+                    Icon(Icons.Filled.SkipPrevious, contentDescription = stringResource(R.string.cd_previous_track), tint = palette.textPrimary, modifier = Modifier.size(26.dp))
                 }
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(50.dp)
                         .clip(CircleShape)
                         .background(palette.accentCyan)
                         .clickable(onClick = onTogglePlayPause)
@@ -784,14 +854,14 @@ private fun CarBottomDock(
                         imageVector = if (musicState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = stringResource(R.string.cd_play_pause),
                         tint = Color.White,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(28.dp)
                     )
                 }
                 IconButton(
                     onClick = onNextTrack,
-                    modifier = Modifier.size(40.dp).minimumInteractiveComponentSize().testTag("dock_next")
+                    modifier = Modifier.size(48.dp).minimumInteractiveComponentSize().testTag("dock_next")
                 ) {
-                    Icon(Icons.Filled.SkipNext, contentDescription = stringResource(R.string.cd_next_track), tint = palette.textPrimary)
+                    Icon(Icons.Filled.SkipNext, contentDescription = stringResource(R.string.cd_next_track), tint = palette.textPrimary, modifier = Modifier.size(26.dp))
                 }
             }
         }
@@ -874,10 +944,11 @@ private fun DockNavItem(
     val palette = LocalCockpitPalette.current
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) palette.accentCyan.copy(alpha = 0.18f) else Color.Transparent)
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) palette.accentCyan.copy(alpha = 0.2f) else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
             .testTag(testTag),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -885,13 +956,16 @@ private fun DockNavItem(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (selected) palette.accentCyan else palette.textSecondary,
-            modifier = Modifier.size(20.dp)
+            tint = if (selected) palette.accentCyan else palette.textPrimary,
+            modifier = Modifier.size(24.dp)
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(3.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            ),
             color = if (selected) palette.accentCyan else palette.textSecondary,
             maxLines = 1
         )

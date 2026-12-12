@@ -298,10 +298,10 @@ fun LiveMapPane(
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(palette.surface.copy(alpha = 0.90f))
-                    .border(1.dp, if (followGps) palette.accentCyan else palette.border, RoundedCornerShape(12.dp))
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.surface.copy(alpha = 0.92f))
+                    .border(1.5.dp, if (followGps) palette.accentCyan else palette.border, RoundedCornerShape(14.dp))
                     .clickable {
                         followGps = true
                         centerLat = latitude
@@ -315,38 +315,38 @@ fun LiveMapPane(
                     imageVector = Icons.Filled.NearMe,
                     contentDescription = "Recenter on car",
                     tint = if (followGps) palette.accentCyan else palette.textPrimary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
 
             Column(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(palette.surface.copy(alpha = 0.90f))
-                    .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.surface.copy(alpha = 0.92f))
+                    .border(1.dp, palette.border, RoundedCornerShape(14.dp))
             ) {
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(48.dp)
                         .clickable { zoom = (zoom + 1).coerceAtMost(18) }
                         .testTag("map_zoom_in"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.Add, contentDescription = "Zoom in", tint = palette.textPrimary, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.Add, contentDescription = "Zoom in", tint = palette.textPrimary, modifier = Modifier.size(22.dp))
                 }
                 Box(
                     modifier = Modifier
-                        .size(width = 42.dp, height = 1.dp)
+                        .size(width = 48.dp, height = 1.dp)
                         .background(palette.border)
                 )
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(48.dp)
                         .clickable { zoom = (zoom - 1).coerceAtLeast(10) }
                         .testTag("map_zoom_out"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.Remove, contentDescription = "Zoom out", tint = palette.textPrimary, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.Remove, contentDescription = "Zoom out", tint = palette.textPrimary, modifier = Modifier.size(22.dp))
                 }
             }
         }

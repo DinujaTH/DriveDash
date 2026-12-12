@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Remove
@@ -49,28 +50,34 @@ import com.example.model.DashboardThemeStyle
 import com.example.model.HeadlightMode
 import com.example.model.SpeedUnit
 import com.example.model.ThemeAccent
+import com.example.system.HeadlightSyncStatus
 import com.example.ui.theme.LocalCockpitPalette
 
 /**
  * Full widescreen Settings menu built specifically for car Android head units,
  * featuring a dedicated "Theme" section with all layout themes, accent colors,
- * and headlight night sync controls.
+ * headlight night sync controls, and Car Home Launcher setup.
  */
 @Composable
 fun SettingsMenuPanel(
     themeStyle: DashboardThemeStyle,
     themeAccent: ThemeAccent,
     headlightMode: HeadlightMode,
+    headlightSyncStatus: HeadlightSyncStatus,
     speedUnit: SpeedUnit,
     speedLimitDisplay: Int,
     chimeEnabled: Boolean,
     isNavSyncEnabled: Boolean,
+    isDefaultLauncher: Boolean,
     voiceEnabled: Boolean,
     voiceOwnerName: String,
     onClose: () -> Unit,
     onSelectThemeStyle: (DashboardThemeStyle) -> Unit,
     onSelectThemeAccent: (ThemeAccent) -> Unit,
     onSelectHeadlightMode: (HeadlightMode) -> Unit,
+    onSetBrightnessHeadlightSync: (Boolean) -> Unit,
+    onSetDuskScheduleSync: (Boolean) -> Unit,
+    onOpenLauncherSettings: () -> Unit,
     onSelectSpeedUnit: (SpeedUnit) -> Unit,
     onAdjustSpeedLimit: (Int) -> Unit,
     onToggleChime: (Boolean) -> Unit,
@@ -261,13 +268,51 @@ fun SettingsMenuPanel(
                     }
                 }
 
-                // Headlight Day/Night Mode
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Headlights & Night Glare-Free",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = palette.textSecondary
-                    )
+                // Headlight Day/Night Mode + Live Car Sync Diagnostics & Options
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Headlights & Night Glare-Free",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = palette.textSecondary
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.surface)
+                                .border(
+                                    1.dp,
+                                    if (headlightSyncStatus.isCarNightActive) palette.accentCyan.copy(alpha = 0.6f)
+                                    else palette.border,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (headlightSyncStatus.isCarNightActive) palette.accentCyan
+                                        else palette.accentAmber
+                                    )
+                            )
+                            Text(
+                                text = "Sync: ${headlightSyncStatus.activeSourceLabel}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -289,6 +334,46 @@ fun SettingsMenuPanel(
                             selected = headlightMode == HeadlightMode.OFF,
                             onClick = { onSelectHeadlightMode(HeadlightMode.OFF) },
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.surface)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Car Brightness / ILL Sync", style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                            Text("Follow car screen dimming & MCU headlight signal", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
+                        }
+                        Switch(
+                            checked = headlightSyncStatus.brightnessSyncEnabled,
+                            onCheckedChange = onSetBrightnessHeadlightSync,
+                            modifier = Modifier.testTag("settings_brightness_sync_switch")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.surface)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Evening Schedule (6:30 PM – 6:00 AM)", style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                            Text("Auto-switch to night mode after sunset", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
+                        }
+                        Switch(
+                            checked = headlightSyncStatus.duskScheduleEnabled,
+                            onCheckedChange = onSetDuskScheduleSync,
+                            modifier = Modifier.testTag("settings_dusk_sync_switch")
                         )
                     }
                 }
@@ -457,6 +542,58 @@ fun SettingsMenuPanel(
                         modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("settings_open_voice_studio")
                     ) {
                         Text("Customize Voice & Scripts", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                // Car Home Launcher Setup Card
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(palette.surfaceElevated.copy(alpha = 0.65f))
+                        .border(
+                            width = 1.dp,
+                            color = if (isDefaultLauncher) palette.speedSafe.copy(alpha = 0.55f) else palette.accentCyan.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Home,
+                            contentDescription = null,
+                            tint = if (isDefaultLauncher) palette.speedSafe else palette.accentCyan
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Car Launcher (Default Home)", style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                            Text(
+                                text = if (isDefaultLauncher) "Active Default Home • Pressing Home returns here"
+                                else "Not default yet — set DriveDash as Home app",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (isDefaultLauncher) palette.speedSafe else palette.textSecondary
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = onOpenLauncherSettings,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isDefaultLauncher) palette.surface else palette.accentCyan
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_set_launcher_button")
+                    ) {
+                        Text(
+                            text = if (isDefaultLauncher) "Change Default Home App" else "Set as Car Launcher",
+                            color = if (isDefaultLauncher) palette.textPrimary else Color.White,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
 
