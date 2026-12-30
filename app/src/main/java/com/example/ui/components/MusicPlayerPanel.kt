@@ -76,8 +76,9 @@ fun MusicPlayerPanel(
     discoveredFolders: List<DiscoveredStorageFolder>,
     onAddFolder: () -> Unit,
     onAddFiles: () -> Unit,
+    onOpenFileManager: () -> Unit,
     onScanStorageFolders: () -> Unit,
-    onSelectLocalFolder: (String) -> Unit,
+    onSelectDiscoveredFolder: (DiscoveredStorageFolder) -> Unit,
     onRescanFolders: () -> Unit,
     onClearPlaylist: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -306,15 +307,15 @@ fun MusicPlayerPanel(
                 }
             }
 
-            // Prominent Add Folder + Add Files + Scan USB / Storage
+            // Prominent Add Folder + Add Files + File Manager + Scan USB / Media Library
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Button(
                     onClick = onAddFolder,
                     colors = ButtonDefaults.buttonColors(containerColor = palette.accentCyan),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
@@ -326,13 +327,13 @@ fun MusicPlayerPanel(
                         tint = Color.White,
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Add Folder", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Folder", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
 
                 OutlinedButton(
                     onClick = onAddFiles,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
@@ -344,25 +345,43 @@ fun MusicPlayerPanel(
                         tint = palette.accentCyan,
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Add Files", color = palette.textPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Files", color = palette.textPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+
+                OutlinedButton(
+                    onClick = onOpenFileManager,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("open_file_manager_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Folder,
+                        contentDescription = "Open File Manager",
+                        tint = palette.textPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("File Mgr", color = palette.textPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
 
                 OutlinedButton(
                     onClick = onScanStorageFolders,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
                         .testTag("scan_storage_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Folder,
-                        contentDescription = "Scan USB or storage folders",
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = "Scan USB or media library",
                         tint = palette.accentAmber,
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text("Scan USB", color = palette.textPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             }
@@ -378,18 +397,19 @@ fun MusicPlayerPanel(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Detected USB / Internal Folders (Tap to Load)",
+                        text = "Detected USB / Media Folders (Tap to Load)",
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.accentCyan
                     )
-                    discoveredFolders.take(4).forEach { folder ->
+                    discoveredFolders.take(5).forEach { folder ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(palette.surface)
-                                .clickable { onSelectLocalFolder(folder.path) }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .clickable { onSelectDiscoveredFolder(folder) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .minimumInteractiveComponentSize(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {

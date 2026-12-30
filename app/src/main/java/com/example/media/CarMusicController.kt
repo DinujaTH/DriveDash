@@ -153,24 +153,60 @@ class CarMusicController(
                 it.copy(
                     isScanning = true,
                     statusNote = if (fromFallbackPicker) {
-                        "System folder picker unavailable — scanning USB & storage..."
+                        "System folder picker unavailable — scanning USB & media library..."
                     } else {
-                        "Scanning USB & internal music folders..."
+                        "Scanning USB, SD card & media library..."
                     }
                 )
             }
-            val found = MusicScanner.discoverReadableMusicFolders()
+            val found = MusicScanner.discoverReadableMusicFolders(appContext)
             _discoveredFolders.value = found
             _state.update {
                 it.copy(
                     isScanning = false,
                     statusNote = if (found.isNotEmpty()) {
-                        "Found ${found.size} folder(s) — tap a folder below to load songs"
+                        "Found ${found.size} music folder(s) — tap a folder below to load"
                     } else {
-                        "No open folders visible — tap Add Multiple Files to pick via file manager"
+                        "No open folders visible — tap File Mgr or Add Files to pick songs"
                     }
                 )
             }
+        }
+    }
+
+    fun addDiscoveredFolder(folder: DiscoveredStorageFolder) {
+        if (folder.preloadedTracks.isNotEmpty()) {
+            if (_state.value.isScanning) return
+            scope.launch {
+                val saved = SavedFolder(uri = folder.path, name = folder.name)
+                val updatedFolders = (_state.value.folders.filterNot { it.uri == saved.uri } + saved)
+                val existingUris = _state.value.tracks.mapTo(HashSet()) { it.uri }
+                val newTracks = folder.preloadedTracks.filterNot { it.uri in existingUris }
+                val merged = _state.value.tracks + newTracks
+
+                prefsStore.saveFolders(updatedFolders)
+                prefsStore.saveTracks(merged)
+
+                val shouldAutoSelect = _state.value.currentIndex < 0 && merged.isNotEmpty()
+                _state.update {
+                    it.copy(
+                        folders = updatedFolders,
+                        tracks = merged,
+                        currentIndex = if (shouldAutoSelect) 0 else it.currentIndex,
+                        isScanning = false,
+                        statusNote = if (newTracks.isNotEmpty()) {
+                            "Loaded ${newTracks.size} songs from ${folder.name}"
+                        } else {
+                            "All songs from ${folder.name} already in playlist"
+                        }
+                    )
+                }
+                if (shouldAutoSelect) {
+                    playTrackAt(0)
+                }
+            }
+        } else {
+            addLocalMusicFolder(folder.path)
         }
     }
 
@@ -287,10 +323,8 @@ class CarMusicController(
         prefsStore.setLastTrackUri(track.uri)
         pausedByTransientFocus = false
 
-        if (!requestAudioFocus()) {
-            _state.update { it.copy(currentIndex = index, statusNote = "Audio busy with car system") }
-            return
-        }
+        // Request audio focus best-effort; never abort playback on car head units whose MCU delays/denies focus.
+        requestAudioFocus()
 
         releaseMediaPlayer()
         val player = MediaPlayer().apply {
@@ -309,12 +343,18 @@ class CarMusicController(
             }
         }
 
+        val parsed = Uri.parse(track.uri)
         val prepared = runCatching {
-            val parsed = Uri.parse(track.uri)
             if (parsed.scheme == "file" && !parsed.path.isNullOrBlank()) {
                 player.setDataSource(parsed.path!!)
             } else {
-                player.setDataSource(appContext, parsed)
+                try {
+                    player.setDataSource(appContext, parsed)
+                } catch (_: Exception) {
+                    appContext.contentResolver.openFileDescriptor(parsed, "r")?.use { pfd ->
+                        player.setDataSource(pfd.fileDescriptor)
+                    } ?: throw IllegalStateException("Cannot open descriptor")
+                }
             }
             player.prepare()
         }.isSuccess
@@ -354,9 +394,8 @@ class CarMusicController(
             pause()
         } else {
             if (mediaPlayer != null && current.currentIndex in current.tracks.indices) {
-                if (requestAudioFocus()) {
-                    resumeInternal()
-                }
+                requestAudioFocus()
+                resumeInternal()
             } else {
                 val targetIndex = if (current.currentIndex in current.tracks.indices) current.currentIndex else 0
                 playTrackAt(targetIndex)
@@ -509,7 +548,13 @@ class CarMusicController(
                     if (parsed.scheme == "file" && !parsed.path.isNullOrBlank()) {
                         mmr.setDataSource(parsed.path!!)
                     } else {
-                        mmr.setDataSource(appContext, parsed)
+                        try {
+                            mmr.setDataSource(appContext, parsed)
+                        } catch (_: Exception) {
+                            appContext.contentResolver.openFileDescriptor(parsed, "r")?.use { pfd ->
+                                mmr.setDataSource(pfd.fileDescriptor)
+                            }
+                        }
                     }
                     val title = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
                     val artist = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
@@ -563,7 +608,8 @@ class CarMusicController(
                 AudioManager.AUDIOFOCUS_GAIN
             )
         }
-        hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED ||
+            result == AudioManager.AUDIOFOCUS_REQUEST_DELAYED
         return hasAudioFocus
     }
 

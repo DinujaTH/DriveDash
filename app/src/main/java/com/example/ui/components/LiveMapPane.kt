@@ -1,6 +1,9 @@
 package com.example.ui.components
 
+import android.content.Context
 import android.graphics.BitmapFactory
+import android.location.Geocoder
+import android.os.Build
 import android.util.LruCache
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -14,7 +17,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,9 +33,12 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Directions
+import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.NearMe
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -65,6 +70,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -78,30 +84,46 @@ import com.example.ui.theme.GaugeMonoFontFamily
 import com.example.ui.theme.LocalCockpitPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Collections
 import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.ln
+import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sinh
+import kotlin.math.sqrt
 import kotlin.math.tan
 
 private object MapTileCache {
-    private val cache = LruCache<String, ImageBitmap>(44)
+    private val cache = LruCache<String, ImageBitmap>(64)
     fun get(key: String): ImageBitmap? = cache.get(key)
     fun put(key: String, bmp: ImageBitmap) {
         cache.put(key, bmp)
     }
+}
+
+private val tileFetchSemaphore = Semaphore(6)
+
+private enum class MapLayerStyle(val label: String) {
+    AUTO("Auto"),
+    STREET("Google"),
+    DARK("Dark"),
+    SATELLITE("Sat")
 }
 
 private data class MapPlaceResult(
@@ -115,14 +137,15 @@ private data class InAppRoute(
     val destination: MapPlaceResult,
     val points: List<Pair<Double, Double>>,
     val distanceMeters: Double,
-    val durationSeconds: Double
+    val durationSeconds: Double,
+    val nextTurnText: String? = null
 )
 
 /**
  * Interactive In-App Car Map Canvas for 9-inch head units:
- * - Renders Carto dark/voyager map tiles with OpenStreetMap fallback (memory-safe LRU cache).
- * - Built-in Nominatim place search & OSRM driving route polyline INSIDE DriveDash
- *   (never kicks the driver out to Google Maps unless explicitly requested).
+ * - Supports Google Maps Street / Hybrid Satellite, Carto Dark, Esri, and OSM tiles.
+ * - Multi-provider place search (Photon + Nominatim + Android Geocoder) and OSRM turn-by-turn polyline
+ *   completely INSIDE DriveDash so drivers aren't kicked out to another app.
  */
 @Composable
 fun LiveMapPane(
@@ -134,9 +157,12 @@ fun LiveMapPane(
     headlightsOn: Boolean,
     onSearchDestination: (String) -> Unit,
     onOpenFullMaps: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hasLocationPermission: Boolean = true,
+    onRequestLocationPermission: () -> Unit = {}
 ) {
     val palette = LocalCockpitPalette.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
@@ -144,6 +170,7 @@ fun LiveMapPane(
     var followGps by remember { mutableStateOf(true) }
     var centerLat by remember { mutableDoubleStateOf(latitude) }
     var centerLon by remember { mutableDoubleStateOf(longitude) }
+    var layerStyle by remember { mutableStateOf(MapLayerStyle.AUTO) }
     var searchQuery by remember { mutableStateOf("") }
     var isSearching by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
@@ -151,7 +178,10 @@ fun LiveMapPane(
     var activeRoute by remember { mutableStateOf<InAppRoute?>(null) }
     var isRouting by remember { mutableStateOf(false) }
     var tileTick by remember { mutableIntStateOf(0) }
-    val loadingKeys = remember { HashSet<String>() }
+    var loadedTileCount by remember { mutableIntStateOf(0) }
+    var failedTileCount by remember { mutableIntStateOf(0) }
+    val loadingKeys = remember { Collections.synchronizedSet(HashSet<String>()) }
+    val failedKeys = remember { Collections.synchronizedSet(HashSet<String>()) }
 
     LaunchedEffect(latitude, longitude, followGps) {
         if (followGps) {
@@ -167,11 +197,11 @@ fun LiveMapPane(
         scope.launch {
             isSearching = true
             searchError = null
-            val results = searchPlacesInApp(q, latitude, longitude)
+            val results = searchPlacesInApp(context, q, latitude, longitude)
             isSearching = false
             if (results.isEmpty()) {
                 searchResults = emptyList()
-                searchError = "No places found — check internet or refine name"
+                searchError = "No places found — check internet or try city/street name"
             } else {
                 searchResults = results
             }
@@ -185,25 +215,30 @@ fun LiveMapPane(
         followGps = false
         centerLat = (latitude + place.lat) / 2.0
         centerLon = (longitude + place.lon) / 2.0
-        zoom = 12
+        zoom = computeFitZoom(latitude, longitude, place.lat, place.lon)
         scope.launch {
             isRouting = true
             val route = fetchDrivingRoute(latitude, longitude, place)
             isRouting = false
             activeRoute = route
-            centerLat = place.lat
-            centerLon = place.lon
-            zoom = 13
+            centerLat = (latitude + place.lat) / 2.0
+            centerLon = (longitude + place.lon) / 2.0
+            zoom = computeFitZoom(latitude, longitude, place.lat, place.lon)
         }
     }
 
-    val tileStyle = if (headlightsOn) "dark" else "light"
+    val effectiveTileStyle = when (layerStyle) {
+        MapLayerStyle.AUTO -> if (headlightsOn) "dark" else "street"
+        MapLayerStyle.STREET -> "street"
+        MapLayerStyle.DARK -> "dark"
+        MapLayerStyle.SATELLITE -> "sat"
+    }
     val tileSizePx = 256f
 
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(22.dp))
-            .background(if (headlightsOn) Color(0xFF0A111A) else Color(0xFFD5DFEA))
+            .background(if (effectiveTileStyle == "dark" || effectiveTileStyle == "sat") Color(0xFF0A111A) else Color(0xFFD5DFEA))
             .border(1.dp, palette.border, RoundedCornerShape(22.dp))
             .testTag("live_map_pane")
     ) {
@@ -236,8 +271,12 @@ fun LiveMapPane(
             val topLeftWX = centerWX - w / 2.0
             val topLeftWY = centerWY - h / 2.0
 
-            // Fallback street grid while tiles stream in
-            val gridColor = if (headlightsOn) Color(0xFF152232) else Color(0xFFBCCBD9)
+            // Subtle road grid background while tiles load
+            val gridColor = if (effectiveTileStyle == "dark" || effectiveTileStyle == "sat") {
+                Color(0xFF152232)
+            } else {
+                Color(0xFFBCCBD9)
+            }
             val step = 52.dp.toPx()
             var gx = -(topLeftWX % step).toFloat()
             while (gx < w) {
@@ -260,7 +299,7 @@ fun LiveMapPane(
             for (txRaw in minTileX..maxTileX) {
                 val tx = ((txRaw % maxIdx) + maxIdx) % maxIdx
                 for (ty in minTileY..maxTileY) {
-                    val key = "$tileStyle/$zoom/$tx/$ty"
+                    val key = "$effectiveTileStyle/$zoom/$tx/$ty"
                     val cached = MapTileCache.get(key)
                     val screenX = (txRaw * tileSizePx - topLeftWX).roundToInt()
                     val screenY = (ty * tileSizePx - topLeftWY).roundToInt()
@@ -270,12 +309,18 @@ fun LiveMapPane(
                             dstOffset = IntOffset(screenX, screenY),
                             dstSize = IntSize(tileSizePx.roundToInt() + 1, tileSizePx.roundToInt() + 1)
                         )
-                    } else if (loadingKeys.add(key)) {
+                    } else if (!failedKeys.contains(key) && loadingKeys.add(key)) {
                         scope.launch {
-                            val bmp = fetchMapTile(tileStyle, zoom, tx, ty)
+                            val bmp = tileFetchSemaphore.withPermit {
+                                fetchMapTile(effectiveTileStyle, zoom, tx, ty)
+                            }
                             if (bmp != null) {
                                 MapTileCache.put(key, bmp)
+                                loadedTileCount++
                                 tileTick++
+                            } else {
+                                failedKeys.add(key)
+                                failedTileCount++
                             }
                             loadingKeys.remove(key)
                         }
@@ -384,22 +429,28 @@ fun LiveMapPane(
                     .clip(RoundedCornerShape(14.dp))
                     .background(palette.surface.copy(alpha = 0.94f))
                     .border(1.dp, palette.border, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Search,
-                    contentDescription = "Search destination",
-                    tint = palette.accentCyan,
+                Box(
                     modifier = Modifier
-                        .size(22.dp)
-                        .clickable { triggerInAppPlaceSearch() }
-                )
-                Spacer(Modifier.width(8.dp))
+                        .minimumInteractiveComponentSize()
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { triggerInAppPlaceSearch() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Search,
+                        contentDescription = "Search destination",
+                        tint = palette.accentCyan,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
                 Box(modifier = Modifier.weight(1f)) {
                     if (searchQuery.isEmpty()) {
                         Text(
-                            text = if (hasLocationFix) "Search destination in DriveDash..." else "Search city or place...",
+                            text = if (hasLocationFix) "Search destination inside DriveDash..." else "Search city or place...",
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.textSecondary,
                             maxLines = 1,
@@ -422,34 +473,105 @@ fun LiveMapPane(
                 }
                 if (isSearching || isRouting) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp).size(20.dp),
                         strokeWidth = 2.dp,
                         color = palette.accentCyan
                     )
                 } else if (searchQuery.isNotEmpty()) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = "Clear search",
-                        tint = palette.textSecondary,
+                    Box(
                         modifier = Modifier
-                            .size(20.dp)
+                            .minimumInteractiveComponentSize()
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable {
                                 searchQuery = ""
                                 searchResults = emptyList()
                                 searchError = null
-                            }
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "GO",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Clear search",
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .heightIn(min = 40.dp)
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
                             .background(palette.accentCyan)
                             .clickable { triggerInAppPlaceSearch() }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                            .testTag("map_search_go_button")
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .testTag("map_search_go_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "GO",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+
+            if (!hasLocationPermission) {
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.surface.copy(alpha = 0.94f))
+                        .border(1.5.dp, palette.accentAmber, RoundedCornerShape(12.dp))
+                        .clickable(onClick = onRequestLocationPermission)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("map_enable_gps_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.GpsFixed,
+                        contentDescription = "Enable GPS permission",
+                        tint = palette.accentAmber,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "GPS permission needed — Tap to Enable GPS",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = palette.textPrimary
+                    )
+                }
+            }
+
+            if (failedTileCount > 2 && loadedTileCount == 0) {
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.surface.copy(alpha = 0.94f))
+                        .border(1.dp, palette.accentAmber, RoundedCornerShape(12.dp))
+                        .clickable {
+                            failedKeys.clear()
+                            failedTileCount = 0
+                            tileTick++
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("map_retry_tiles_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = "Retry map tiles",
+                        tint = palette.accentAmber,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Map tiles offline — Tap to Retry",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textPrimary
                     )
                 }
             }
@@ -471,7 +593,7 @@ fun LiveMapPane(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 185.dp)
+                        .heightIn(max = 190.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(palette.surface.copy(alpha = 0.97f))
                         .border(1.dp, palette.border, RoundedCornerShape(14.dp))
@@ -480,6 +602,7 @@ fun LiveMapPane(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .clickable { selectInAppDestination(place) }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -527,7 +650,7 @@ fun LiveMapPane(
                         imageVector = Icons.Filled.Directions,
                         contentDescription = null,
                         tint = palette.accentCyan,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -539,42 +662,55 @@ fun LiveMapPane(
                             color = palette.accentCyan
                         )
                         Text(
-                            text = r.destination.title,
+                            text = r.nextTurnText?.let { "${r.destination.title} • $it" } ?: r.destination.title,
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.textPrimary,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Text(
-                        text = "Turn-by-Turn",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .heightIn(min = 42.dp)
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
                             .background(palette.accentCyan)
                             .clickable { onSearchDestination(r.destination.title) }
-                            .padding(horizontal = 9.dp, vertical = 6.dp)
-                    )
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = "Clear route",
-                        tint = palette.textSecondary,
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Maps App",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White
+                        )
+                    }
+                    Box(
                         modifier = Modifier
-                            .size(22.dp)
+                            .minimumInteractiveComponentSize()
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable {
                                 activeRoute = null
                                 followGps = true
                                 centerLat = latitude
                                 centerLon = longitude
                                 zoom = 15
-                            }
-                    )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Clear route",
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
         }
 
-        // Top-Right Map Controls: Recenter GPS + Zoom In/Out + Optional External Maps
+        // Top-Right Map Controls: Recenter GPS + Zoom In/Out + Map Style + Optional External Maps
         Column(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -614,7 +750,7 @@ fun LiveMapPane(
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .clickable { zoom = (zoom + 1).coerceAtMost(18) }
+                        .clickable { zoom = (zoom + 1).coerceAtMost(19) }
                         .testTag("map_zoom_in"),
                     contentAlignment = Alignment.Center
                 ) {
@@ -628,11 +764,43 @@ fun LiveMapPane(
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .clickable { zoom = (zoom - 1).coerceAtLeast(10) }
+                        .clickable { zoom = (zoom - 1).coerceAtLeast(8) }
                         .testTag("map_zoom_out"),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.Filled.Remove, contentDescription = "Zoom out", tint = palette.textPrimary, modifier = Modifier.size(22.dp))
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.surface.copy(alpha = 0.94f))
+                    .border(1.dp, if (layerStyle != MapLayerStyle.AUTO) palette.accentCyan else palette.border, RoundedCornerShape(14.dp))
+                    .clickable {
+                        val nextIdx = (layerStyle.ordinal + 1) % MapLayerStyle.entries.size
+                        layerStyle = MapLayerStyle.entries[nextIdx]
+                        failedKeys.clear()
+                        failedTileCount = 0
+                        tileTick++
+                    }
+                    .minimumInteractiveComponentSize()
+                    .testTag("map_style_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Filled.Layers,
+                        contentDescription = "Cycle map style",
+                        tint = palette.accentCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = layerStyle.label,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                        color = palette.textPrimary
+                    )
                 }
             }
 
@@ -658,21 +826,65 @@ fun LiveMapPane(
     }
 }
 
+private fun computeFitZoom(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Int {
+    val span = max(abs(lat1 - lat2), abs(lon1 - lon2))
+    return when {
+        span > 2.5 -> 8
+        span > 1.0 -> 9
+        span > 0.4 -> 11
+        span > 0.15 -> 12
+        span > 0.05 -> 13
+        span > 0.015 -> 14
+        else -> 15
+    }
+}
+
 private suspend fun searchPlacesInApp(
+    context: Context,
     query: String,
     nearLat: Double,
     nearLon: Double
 ): List<MapPlaceResult> = withContext(Dispatchers.IO) {
-    runCatching {
+    // 1. Try Photon (fast, no strict rate limits)
+    val photon = runCatching {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val urlStr = "https://photon.komoot.io/api/?q=$encoded&lat=$nearLat&lon=$nearLon&limit=6&lang=en"
+        val body = httpGetText(urlStr, timeoutMs = 4500) ?: return@runCatching emptyList()
+        val features = JSONObject(body).optJSONArray("features") ?: return@runCatching emptyList()
+        buildList(features.length()) {
+            for (i in 0 until features.length()) {
+                val feat = features.getJSONObject(i)
+                val props = feat.optJSONObject("properties") ?: continue
+                val coords = feat.optJSONObject("geometry")?.optJSONArray("coordinates") ?: continue
+                val lon = coords.optDouble(0, Double.NaN)
+                val lat = coords.optDouble(1, Double.NaN)
+                if (lat.isNaN() || lon.isNaN()) continue
+                val name = props.optString("name").ifBlank { props.optString("street") }.ifBlank { query }
+                val subParts = listOfNotNull(
+                    props.optString("street").takeIf { it.isNotBlank() && it != name },
+                    props.optString("city").takeIf { it.isNotBlank() },
+                    props.optString("state").takeIf { it.isNotBlank() },
+                    props.optString("country").takeIf { it.isNotBlank() }
+                )
+                add(
+                    MapPlaceResult(
+                        title = name,
+                        subtitle = subParts.joinToString(", ").ifBlank { String.format(Locale.US, "%.4f, %.4f", lat, lon) },
+                        lat = lat,
+                        lon = lon
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+    if (photon.isNotEmpty()) return@withContext photon
+
+    // 2. Fallback to OpenStreetMap Nominatim
+    val nominatim = runCatching {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val viewbox = "${nearLon - 1.5},${nearLat + 1.5},${nearLon + 1.5},${nearLat - 1.5}"
-        val urlStr = "https://nominatim.openstreetmap.org/search?format=json&limit=5&addressdetails=1&viewbox=$viewbox&q=$encoded"
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 5000
-            readTimeout = 5000
-            setRequestProperty("User-Agent", "DriveDashCarHeadUnit/1.0")
-        }
-        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        val urlStr = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&addressdetails=1&viewbox=$viewbox&q=$encoded"
+        val body = httpGetText(urlStr, timeoutMs = 5000) ?: return@runCatching emptyList()
         val arr = JSONArray(body)
         buildList(arr.length()) {
             for (i in 0 until arr.length()) {
@@ -689,6 +901,48 @@ private suspend fun searchPlacesInApp(
             }
         }
     }.getOrDefault(emptyList())
+    if (nominatim.isNotEmpty()) return@withContext nominatim
+
+    // 3. Final fallback: Android system Geocoder
+    @Suppress("DEPRECATION")
+    runCatching {
+        if (!Geocoder.isPresent()) return@runCatching emptyList()
+        val geocoder = Geocoder(context, Locale.getDefault())
+        val addresses = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            null // avoid async blocking; use legacy call below on older or fallback sync
+        } else {
+            geocoder.getFromLocationName(query, 5)
+        }
+        addresses.orEmpty().mapNotNull { addr ->
+            if (!addr.hasLatitude() || !addr.hasLongitude()) return@mapNotNull null
+            val title = addr.featureName ?: addr.locality ?: query
+            val sub = listOfNotNull(addr.thoroughfare, addr.locality, addr.countryName)
+                .distinct()
+                .joinToString(", ")
+                .ifBlank { addr.getAddressLine(0) ?: query }
+            MapPlaceResult(title = title, subtitle = sub, lat = addr.latitude, lon = addr.longitude)
+        }
+    }.getOrDefault(emptyList())
+}
+
+private fun httpGetText(urlStr: String, timeoutMs: Int): String? {
+    val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+        connectTimeout = timeoutMs
+        readTimeout = timeoutMs
+        instanceFollowRedirects = true
+        setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13; CarHeadUnit) DriveDash/2.0")
+        setRequestProperty("Accept", "application/json")
+        setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+    }
+    return try {
+        if (conn.responseCode in 200..299) {
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } else {
+            null
+        }
+    } finally {
+        conn.disconnect()
+    }
 }
 
 private suspend fun fetchDrivingRoute(
@@ -697,13 +951,8 @@ private suspend fun fetchDrivingRoute(
     dest: MapPlaceResult
 ): InAppRoute = withContext(Dispatchers.IO) {
     runCatching {
-        val urlStr = "https://router.project-osrm.org/route/v1/driving/$startLon,$startLat;${dest.lon},${dest.lat}?overview=full&geometries=geojson"
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 5500
-            readTimeout = 5500
-            setRequestProperty("User-Agent", "DriveDashCarHeadUnit/1.0")
-        }
-        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        val urlStr = "https://router.project-osrm.org/route/v1/driving/$startLon,$startLat;${dest.lon},${dest.lat}?overview=full&geometries=geojson&steps=true"
+        val body = httpGetText(urlStr, timeoutMs = 5500) ?: return@runCatching fallbackDirectRoute(startLat, startLon, dest)
         val root = JSONObject(body)
         val routes = root.optJSONArray("routes")
         if (routes != null && routes.length() > 0) {
@@ -723,7 +972,14 @@ private suspend fun fetchDrivingRoute(
             } else {
                 listOf(startLat to startLon, dest.lat to dest.lon)
             }
-            InAppRoute(destination = dest, points = pts, distanceMeters = dist, durationSeconds = dur)
+            val nextTurn = parseNextTurnInstruction(first)
+            InAppRoute(
+                destination = dest,
+                points = pts,
+                distanceMeters = dist,
+                durationSeconds = dur,
+                nextTurnText = nextTurn
+            )
         } else {
             fallbackDirectRoute(startLat, startLon, dest)
         }
@@ -732,19 +988,37 @@ private suspend fun fetchDrivingRoute(
     }
 }
 
+private fun parseNextTurnInstruction(routeObj: JSONObject): String? {
+    return runCatching {
+        val steps = routeObj.optJSONArray("legs")?.optJSONObject(0)?.optJSONArray("steps") ?: return null
+        val step = if (steps.length() > 1) steps.getJSONObject(1) else steps.optJSONObject(0) ?: return null
+        val maneuver = step.optJSONObject("maneuver")
+        val type = maneuver?.optString("type").orEmpty().replace('_', ' ').trim()
+        val mod = maneuver?.optString("modifier").orEmpty().replace('_', ' ').trim()
+        val road = step.optString("name").trim()
+        val dist = step.optDouble("distance", 0.0)
+        val dir = listOf(type, mod).filter { it.isNotEmpty() }.joinToString(" ")
+            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
+        val street = if (road.isNotEmpty()) " on $road" else ""
+        val distTxt = if (dist > 5.0) " (${fmtRouteDist(dist)})" else ""
+        (dir + street + distTxt).trim().takeIf { it.isNotEmpty() }
+    }.getOrNull()
+}
+
 private fun fallbackDirectRoute(startLat: Double, startLon: Double, dest: MapPlaceResult): InAppRoute {
     val dLat = Math.toRadians(dest.lat - startLat)
     val dLon = Math.toRadians(dest.lon - startLon)
     val a = sin(dLat / 2) * sin(dLat / 2) +
         cos(Math.toRadians(startLat)) * cos(Math.toRadians(dest.lat)) * sin(dLon / 2) * sin(dLon / 2)
-    val c = 2 * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1 - a))
+    val c = 2 * atan2(sqrt(a), sqrt(1 - a))
     val distMeters = 6_371_000.0 * c
     val estSec = (distMeters / 11.0).coerceAtLeast(60.0)
     return InAppRoute(
         destination = dest,
         points = listOf(startLat to startLon, dest.lat to dest.lon),
         distanceMeters = distMeters,
-        durationSeconds = estSec
+        durationSeconds = estSec,
+        nextTurnText = "Direct heading"
     )
 }
 
@@ -759,15 +1033,23 @@ private fun fmtRouteTime(seconds: Double): String {
 }
 
 private suspend fun fetchMapTile(style: String, z: Int, x: Int, y: Int): ImageBitmap? = withContext(Dispatchers.IO) {
-    val candidates = if (style == "dark") {
-        listOf(
+    val candidates = when (style) {
+        "sat" -> listOf(
+            "https://mt1.google.com/vt/lyrs=y&hl=en&x=$x&y=$y&z=$z",
+            "https://mt0.google.com/vt/lyrs=y&hl=en&x=$x&y=$y&z=$z",
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$z/$y/$x"
+        )
+        "dark" -> listOf(
             "https://a.basemaps.cartocdn.com/dark_all/$z/$x/$y.png",
             "https://b.basemaps.cartocdn.com/dark_all/$z/$x/$y.png",
+            "https://mt1.google.com/vt/lyrs=m&hl=en&x=$x&y=$y&z=$z",
             "https://tile.openstreetmap.org/$z/$x/$y.png"
         )
-    } else {
-        listOf(
+        else -> listOf(
+            "https://mt1.google.com/vt/lyrs=m&hl=en&x=$x&y=$y&z=$z",
+            "https://mt0.google.com/vt/lyrs=m&hl=en&x=$x&y=$y&z=$z",
             "https://a.basemaps.cartocdn.com/rastertiles/voyager/$z/$x/$y.png",
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/$z/$y/$x",
             "https://tile.openstreetmap.org/$z/$x/$y.png"
         )
     }
@@ -776,10 +1058,19 @@ private suspend fun fetchMapTile(style: String, z: Int, x: Int, y: Int): ImageBi
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 4500
                 readTimeout = 4500
-                setRequestProperty("User-Agent", "DriveDashCarHeadUnit/1.0")
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13; CarHeadUnit) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36")
+                setRequestProperty("Accept", "image/png,image/webp,image/*,*/*")
             }
-            conn.inputStream.use { stream ->
-                BitmapFactory.decodeStream(stream)?.asImageBitmap()
+            try {
+                if (conn.responseCode !in 200..299) {
+                    return@runCatching null
+                }
+                conn.inputStream.use { stream ->
+                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                }
+            } finally {
+                conn.disconnect()
             }
         }.getOrNull()
         if (bmp != null) return@withContext bmp

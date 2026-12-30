@@ -57,8 +57,9 @@ import java.util.Calendar
 import java.util.Locale
 
 private const val TAG = "AquaVoiceEngine"
-private const val PRIMARY_TTS_MODEL = "gemini-3.8-flash-tts"
-private const val FALLBACK_TTS_MODEL = "gemini-3.8-flash-lite-tts"
+private const val PRIMARY_TTS_MODEL = "gemini-3.1-flash-tts-preview"
+private const val FALLBACK_TTS_MODEL = "gemini-3.1-flash-tts-preview"
+private const val LIVE_SPEAK_TIMEOUT_MS = 4_500L
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 
@@ -142,6 +143,8 @@ class AquaVoiceEngine(
     private var triedGoogleTtsFallback = false
     private var pendingSpeechCue: Pair<AquaVoiceCue, Boolean>? = null
     private var ttsTimeoutJob: Job? = null
+    private var lastRetriedOfflineSpeak = false
+    private var activeOfflineRetryAction: (() -> Unit)? = null
 
     // Use USAGE_MEDIA + CONTENT_TYPE_SPEECH because many Android car players route
     // navigation-usage streams to a separate muted MCU mixer channel.
@@ -152,6 +155,10 @@ class AquaVoiceEngine(
 
     init {
         refreshCachedAiCues()
+        initTtsEngine()
+    }
+
+    private fun initTtsEngine() {
         runCatching {
             tts = TextToSpeech(appContext, this)
         }
@@ -188,16 +195,18 @@ class AquaVoiceEngine(
         val options = optionsAndMap.first
 
         val savedVoiceName = _state.value.selectedVoiceName
-        val chosenVoice = savedVoiceName?.let { voiceMap[it] } ?: selectBestNaturalFemaleVoice(engine)
+        val savedVoice = savedVoiceName?.let { voiceMap[it] }
+        val chosenVoice = if (savedVoice != null && !savedVoice.isNetworkConnectionRequired) {
+            savedVoice
+        } else {
+            selectBestNaturalFemaleVoice(engine)
+        }
 
         if (chosenVoice != null) {
-            engine.voice = chosenVoice
+            runCatching { engine.voice = chosenVoice }
             prefsStore.setSelectedVoiceName(chosenVoice.name)
         } else {
-            val res = engine.setLanguage(Locale.US)
-            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                engine.setLanguage(Locale.UK)
-            }
+            applyDefaultLocalLanguage(engine)
         }
 
         engine.setSpeechRate(_state.value.speechRate)
@@ -206,6 +215,7 @@ class AquaVoiceEngine(
             override fun onStart(utteranceId: String?) {}
             override fun onDone(utteranceId: String?) {
                 if (utteranceId != null && utteranceId == currentFinalUtteranceId) {
+                    activeOfflineRetryAction = null
                     finishSpeechSession()
                 }
             }
@@ -213,13 +223,13 @@ class AquaVoiceEngine(
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
                 if (utteranceId != null && utteranceId == currentFinalUtteranceId) {
-                    finishSpeechSession()
+                    handleTtsUtteranceError()
                 }
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
                 if (utteranceId != null && utteranceId == currentFinalUtteranceId) {
-                    finishSpeechSession()
+                    handleTtsUtteranceError()
                 }
             }
         })
@@ -239,6 +249,30 @@ class AquaVoiceEngine(
         } else if (pendingStartupGreeting) {
             pendingStartupGreeting = false
             triggerStartupSequence()
+        }
+    }
+
+    private fun handleTtsUtteranceError() {
+        val retry = activeOfflineRetryAction
+        if (!lastRetriedOfflineSpeak && retry != null) {
+            lastRetriedOfflineSpeak = true
+            activeOfflineRetryAction = null
+            scope.launch(Dispatchers.Main) {
+                retry()
+            }
+        } else {
+            activeOfflineRetryAction = null
+            finishSpeechSession()
+        }
+    }
+
+    private fun applyDefaultLocalLanguage(engine: TextToSpeech) {
+        val res = runCatching { engine.setLanguage(Locale.US) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+            val uk = runCatching { engine.setLanguage(Locale.UK) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+            if (uk == TextToSpeech.LANG_MISSING_DATA || uk == TextToSpeech.LANG_NOT_SUPPORTED) {
+                runCatching { engine.setLanguage(Locale.getDefault()) }
+            }
         }
     }
 
@@ -480,12 +514,17 @@ class AquaVoiceEngine(
             }
         }
 
-        // 3. Offline or AI blocked (e.g. App Check on sideloaded APK): speak immediately via device TTS
-        if (!isInternetAvailable() || geminiUnavailableThisSession) {
+        // 3. Offline, blocked, OR automatic background/startup cue:
+        //    Speak immediately with local device TTS so car greetings never hang or stay silent!
+        if (!isInternetAvailable() || geminiUnavailableThisSession || !ignoreMasterDisable) {
             fallbackToDeviceTtsOrQueue(cue, ignoreMasterDisable, segments, preview, reasonNote = null)
+            if (isInternetAvailable() && !geminiUnavailableThisSession) {
+                warmCueCacheInBackground(voiceId, cue, preview, cacheFile)
+            }
             return
         }
 
+        // 4. Interactive tap while online: short 4.5s Gemini attempt, then immediate device TTS fallback
         activeSpeakJob = scope.launch {
             _state.update {
                 it.copy(
@@ -494,7 +533,9 @@ class AquaVoiceEngine(
                 )
             }
             try {
-                val wavBytes = synthesizeSpeechWav(voiceId, preview)
+                val wavBytes = withTimeout(LIVE_SPEAK_TIMEOUT_MS) {
+                    synthesizeSpeechWav(voiceId, preview)
+                }
                 withContext(Dispatchers.IO) {
                     cacheFile.writeBytes(wavBytes)
                 }
@@ -505,14 +546,14 @@ class AquaVoiceEngine(
                     fallbackToDeviceTtsOrQueue(cue, ignoreMasterDisable, segments, preview, reasonNote = null)
                 }
             } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Gemini TTS timed out for ${cue.id}", e)
+                Log.w(TAG, "Gemini TTS exceeded ${LIVE_SPEAK_TIMEOUT_MS}ms for ${cue.id}; speaking locally", e)
                 _state.update { it.copy(generatingCue = null) }
                 fallbackToDeviceTtsOrQueue(
                     cue,
                     ignoreMasterDisable,
                     segments,
                     preview,
-                    reasonNote = "Using device companion voice (AI timed out)"
+                    reasonNote = "Using device companion voice"
                 )
             } catch (e: CancellationException) {
                 _state.update { it.copy(generatingCue = null) }
@@ -520,7 +561,7 @@ class AquaVoiceEngine(
             } catch (e: Exception) {
                 Log.e(TAG, "Gemini TTS failed for ${cue.id}", e)
                 val msg = e.message.orEmpty().lowercase()
-                if ("403" in msg || "app check" in msg || "forbidden" in msg || "attestation" in msg) {
+                if ("403" in msg || "app check" in msg || "forbidden" in msg || "attestation" in msg || "not found" in msg || "404" in msg) {
                     geminiUnavailableThisSession = true
                 }
                 _state.update { it.copy(generatingCue = null) }
@@ -535,6 +576,26 @@ class AquaVoiceEngine(
         }
     }
 
+    private fun warmCueCacheInBackground(
+        voiceId: String,
+        cue: AquaVoiceCue,
+        transcript: String,
+        cacheFile: File
+    ) {
+        scope.launch {
+            runCatching {
+                val wavBytes = withTimeout(12_000L) { synthesizeSpeechWav(voiceId, transcript) }
+                withContext(Dispatchers.IO) { cacheFile.writeBytes(wavBytes) }
+                refreshCachedAiCues()
+            }.onFailure { err ->
+                val msg = err.message.orEmpty().lowercase()
+                if ("403" in msg || "app check" in msg || "forbidden" in msg || "attestation" in msg) {
+                    geminiUnavailableThisSession = true
+                }
+            }
+        }
+    }
+
     private fun fallbackToDeviceTtsOrQueue(
         cue: AquaVoiceCue,
         ignoreMasterDisable: Boolean,
@@ -542,7 +603,7 @@ class AquaVoiceEngine(
         preview: String,
         reasonNote: String?
     ) {
-        if (_state.value.ttsReady) {
+        if (_state.value.ttsReady && tts != null) {
             speakOfflineTtsText(
                 segments = segments,
                 pausesMs = cue.defaultPausesAfterMs,
@@ -552,6 +613,9 @@ class AquaVoiceEngine(
             )
         } else {
             pendingSpeechCue = cue to ignoreMasterDisable
+            if (tts == null) {
+                initTtsEngine()
+            }
             _state.update {
                 it.copy(
                     isSpeaking = false,
@@ -693,16 +757,48 @@ class AquaVoiceEngine(
 
         val params = Bundle().apply {
             putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
         }
 
         val cohesiveTranscript = segments.joinToString(" ")
+        lastRetriedOfflineSpeak = false
+        activeOfflineRetryAction = {
+            val safeEngine = tts
+            if (safeEngine != null) {
+                applyDefaultLocalLanguage(safeEngine)
+                val fallbackLocal = runCatching { safeEngine.voices }
+                    .getOrNull()
+                    ?.firstOrNull { !it.isNetworkConnectionRequired && it.locale.language.equals("en", true) }
+                if (fallbackLocal != null) {
+                    runCatching { safeEngine.voice = fallbackLocal }
+                }
+                val retryId = "aqua_retry_${System.currentTimeMillis()}"
+                currentFinalUtteranceId = retryId
+                val retryRes = runCatching {
+                    safeEngine.speak(cohesiveTranscript, TextToSpeech.QUEUE_FLUSH, params, retryId)
+                }.getOrDefault(TextToSpeech.ERROR)
+                if (retryRes == TextToSpeech.ERROR) {
+                    finishSpeechSession()
+                }
+            } else {
+                finishSpeechSession()
+            }
+        }
+
         val speakRes = runCatching {
             engine.speak(cohesiveTranscript, TextToSpeech.QUEUE_FLUSH, params, uttId)
         }.getOrDefault(TextToSpeech.ERROR)
 
         if (speakRes == TextToSpeech.ERROR) {
-            finishSpeechSession()
-            _state.update { it.copy(statusNote = "Device TTS playback error — check TTS settings") }
+            val retryNow = activeOfflineRetryAction
+            lastRetriedOfflineSpeak = true
+            activeOfflineRetryAction = null
+            if (retryNow != null) {
+                retryNow()
+            } else {
+                finishSpeechSession()
+                _state.update { it.copy(statusNote = "Device TTS playback error — check TTS settings") }
+            }
             return
         }
 
@@ -711,6 +807,7 @@ class AquaVoiceEngine(
         ttsTimeoutJob = scope.launch {
             delay(14_000L)
             if (_state.value.isSpeaking && currentFinalUtteranceId == uttId) {
+                activeOfflineRetryAction = null
                 finishSpeechSession()
             }
         }
@@ -721,6 +818,7 @@ class AquaVoiceEngine(
         activeSpeakJob = null
         ttsTimeoutJob?.cancel()
         ttsTimeoutJob = null
+        activeOfflineRetryAction = null
         currentFinalUtteranceId = null
         runCatching { tts?.stop() }
         releaseMediaPlayer()
@@ -1111,12 +1209,19 @@ class AquaVoiceEngine(
     private fun selectBestNaturalFemaleVoice(engine: TextToSpeech): Voice? {
         val voices = runCatching { engine.voices }.getOrNull().orEmpty()
         val isOnline = isInternetAvailable()
-        val candidates = voices.filter { v ->
-            v.locale.language.equals("en", ignoreCase = true) &&
-                (!v.isNetworkConnectionRequired || isOnline)
+        val localEnglish = voices.filter { v ->
+            v.locale.language.equals("en", ignoreCase = true) && !v.isNetworkConnectionRequired
         }
-        if (candidates.isEmpty()) return null
-        return candidates.maxByOrNull { scoreVoiceNaturalness(it, isOnline) }
+        val pool = if (localEnglish.isNotEmpty()) {
+            localEnglish
+        } else {
+            voices.filter { v ->
+                v.locale.language.equals("en", ignoreCase = true) && (!v.isNetworkConnectionRequired || isOnline)
+            }
+        }
+        if (pool.isEmpty()) return null
+        val nonMale = pool.filterNot { isKnownMaleVoice(it) }
+        return (if (nonMale.isNotEmpty()) nonMale else pool).maxByOrNull { scoreVoiceNaturalness(it, isOnline) }
     }
 
     private fun scoreVoiceNaturalness(voice: Voice, isOnline: Boolean): Int {
@@ -1125,7 +1230,14 @@ class AquaVoiceEngine(
         val features = voice.features.joinToString(" ").lowercase()
 
         if (isKnownMaleVoice(voice)) score -= 180
-        if ("legacy" in name || "pico" in name || "espeak" in name) score -= 100
+        if ("legacy" in name || "pico" in name || "espeak" in name) score -= 40
+
+        // Strongly prefer offline-capable local voices so car TTS works reliably even with poor signal
+        if (!voice.isNetworkConnectionRequired) {
+            score += 120
+        } else {
+            score += if (isOnline) -10 else -200
+        }
 
         when {
             voice.quality >= Voice.QUALITY_VERY_HIGH -> score += 70
@@ -1135,17 +1247,11 @@ class AquaVoiceEngine(
         }
 
         if ("neural" in name || "wavenet" in name || "studio" in name || "hd" in name) {
-            score += 55
+            score += 35
         }
 
         val warmFemale = listOf("-tpf-", "-iog-", "-iob-", "-sfg-", "-gba-", "-gbc-", "aria", "jenny", "ava", "emma", "clara", "sophia")
         if (warmFemale.any { it in name || it in features }) score += 65
-
-        if (voice.isNetworkConnectionRequired) {
-            score += if (isOnline) 20 else -120
-        } else {
-            score += 20
-        }
 
         when (voice.locale.country.uppercase()) {
             "US" -> score += 28

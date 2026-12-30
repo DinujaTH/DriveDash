@@ -70,6 +70,12 @@ class PrefsStore(context: Context) {
         prefs.edit().putInt(KEY_SPEED_LIMIT, limit.coerceIn(20, 220)).apply()
     }
 
+    fun getSpeedCorrectionKmh(): Int = prefs.getInt(KEY_SPEED_CORRECTION_KMH, 0).coerceIn(-15, 15)
+
+    fun setSpeedCorrectionKmh(offsetKmh: Int) {
+        prefs.edit().putInt(KEY_SPEED_CORRECTION_KMH, offsetKmh.coerceIn(-15, 15)).apply()
+    }
+
     fun isSpeedChimeEnabled(): Boolean = prefs.getBoolean(KEY_CHIME_ENABLED, true)
 
     fun setSpeedChimeEnabled(enabled: Boolean) {
@@ -96,6 +102,18 @@ class PrefsStore(context: Context) {
 
     fun setLastTrackUri(uri: String?) {
         prefs.edit().putString(KEY_LAST_TRACK_URI, uri).apply()
+    }
+
+    fun getLastLatitude(): Double? = prefs.getString(KEY_LAST_LAT, null)?.toDoubleOrNull()
+
+    fun getLastLongitude(): Double? = prefs.getString(KEY_LAST_LON, null)?.toDoubleOrNull()
+
+    fun setLastLatLon(lat: Double, lon: Double) {
+        if (lat.isNaN() || lon.isNaN() || (lat == 0.0 && lon == 0.0)) return
+        prefs.edit()
+            .putString(KEY_LAST_LAT, lat.toString())
+            .putString(KEY_LAST_LON, lon.toString())
+            .apply()
     }
 
     fun getSavedFolders(): List<SavedFolder> {
@@ -298,10 +316,13 @@ class PrefsStore(context: Context) {
         private const val KEY_THEME_ACCENT = "theme_accent"
         private const val KEY_SPEED_UNIT = "speed_unit"
         private const val KEY_SPEED_LIMIT = "speed_limit"
+        private const val KEY_SPEED_CORRECTION_KMH = "speed_correction_kmh"
         private const val KEY_CHIME_ENABLED = "chime_enabled"
         private const val KEY_SHUFFLE = "shuffle"
         private const val KEY_REPEAT_MODE = "repeat_mode"
         private const val KEY_LAST_TRACK_URI = "last_track_uri"
+        private const val KEY_LAST_LAT = "last_gps_lat"
+        private const val KEY_LAST_LON = "last_gps_lon"
         private const val KEY_FOLDERS = "saved_folders"
         private const val KEY_TRACKS = "saved_tracks"
         private const val KEY_VOICE_ENABLED = "aqua_voice_enabled"

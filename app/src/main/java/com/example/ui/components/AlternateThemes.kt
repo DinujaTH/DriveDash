@@ -1046,6 +1046,8 @@ fun MapSplitContent(
                 headlightsOn = headlightsOn,
                 onSearchDestination = onSearchDestination,
                 onOpenFullMaps = onLaunchMaps,
+                hasLocationPermission = speedState.hasPermission,
+                onRequestLocationPermission = onRequestLocationPermission,
                 modifier = Modifier.fillMaxSize()
             )
 

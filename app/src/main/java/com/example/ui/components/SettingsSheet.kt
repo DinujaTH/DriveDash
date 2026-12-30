@@ -66,6 +66,7 @@ fun SettingsMenuPanel(
     headlightSyncStatus: HeadlightSyncStatus,
     speedUnit: SpeedUnit,
     speedLimitDisplay: Int,
+    speedCorrectionKmh: Int,
     chimeEnabled: Boolean,
     isNavSyncEnabled: Boolean,
     isDefaultLauncher: Boolean,
@@ -80,6 +81,8 @@ fun SettingsMenuPanel(
     onOpenLauncherSettings: () -> Unit,
     onSelectSpeedUnit: (SpeedUnit) -> Unit,
     onAdjustSpeedLimit: (Int) -> Unit,
+    onAdjustSpeedCorrection: (Int) -> Unit,
+    onSetSpeedCorrection: (Int) -> Unit,
     onToggleChime: (Boolean) -> Unit,
     onToggleVoice: (Boolean) -> Unit,
     onOpenVoiceStudio: () -> Unit,
@@ -449,6 +452,66 @@ fun SettingsMenuPanel(
                                 modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(Icons.Filled.Add, contentDescription = "Increase limit", tint = palette.textPrimary)
+                            }
+                        }
+                    }
+
+                    // Speed Calibration / Correction vs Car Cluster
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.surface)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Speed Correction", style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                                val offsetLabel = when {
+                                    speedCorrectionKmh > 0 -> "+$speedCorrectionKmh km/h (Added when moving)"
+                                    speedCorrectionKmh < 0 -> "$speedCorrectionKmh km/h (Subtracted when moving)"
+                                    else -> "0 km/h (Exact GPS speed)"
+                                }
+                                Text(
+                                    text = offsetLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (speedCorrectionKmh != 0) palette.accentCyan else palette.textSecondary
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { onAdjustSpeedCorrection(-1) },
+                                    modifier = Modifier.minimumInteractiveComponentSize().testTag("speed_correction_minus")
+                                ) {
+                                    Icon(Icons.Filled.Remove, contentDescription = "Decrease speed correction", tint = palette.textPrimary)
+                                }
+                                IconButton(
+                                    onClick = { onAdjustSpeedCorrection(1) },
+                                    modifier = Modifier.minimumInteractiveComponentSize().testTag("speed_correction_plus")
+                                ) {
+                                    Icon(Icons.Filled.Add, contentDescription = "Increase speed correction", tint = palette.textPrimary)
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(0 to "Exact 0", 4 to "+4 km/h", 5 to "+5 km/h").forEach { (preset, label) ->
+                                SettingsOptionChip(
+                                    label = label,
+                                    selected = speedCorrectionKmh == preset,
+                                    onClick = { onSetSpeedCorrection(preset) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("speed_correction_preset_$preset")
+                                )
                             }
                         }
                     }

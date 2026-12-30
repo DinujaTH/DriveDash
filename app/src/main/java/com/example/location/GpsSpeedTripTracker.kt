@@ -31,19 +31,26 @@ class GpsSpeedTripTracker(
     private val locationManager = appContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private val chimePlayer = SoftChimePlayer(scope)
 
+    private val savedLat = prefsStore.getLastLatitude()
+    private val savedLon = prefsStore.getLastLongitude()
+
     private val _state = MutableStateFlow(
         SpeedTripState(
             hasPermission = hasLocationPermission(),
             speedUnit = prefsStore.getSpeedUnit(),
             speedLimitDisplay = prefsStore.getSpeedLimitDisplay(),
-            chimeEnabled = prefsStore.isSpeedChimeEnabled()
+            speedCorrectionKmh = prefsStore.getSpeedCorrectionKmh(),
+            chimeEnabled = prefsStore.isSpeedChimeEnabled(),
+            latitude = savedLat ?: 6.9271,
+            longitude = savedLon ?: 79.8612,
+            hasLocationFix = savedLat != null && savedLon != null
         )
     )
     val state: StateFlow<SpeedTripState> = _state.asStateFlow()
 
     private var lastValidLocation: Location? = null
     private var lastGpsFixMs: Long = 0L
-    private var smoothedSpeedKmh: Float = 0f
+    private var smoothedRawSpeedKmh: Float = 0f
     private var isListening = false
     private var timerJob: Job? = null
 
@@ -76,10 +83,14 @@ class GpsSpeedTripTracker(
     fun startTracking() {
         if (!hasLocationPermission() || isListening) return
         runCatching {
-            val lastGps = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-            val lastNet = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-            val initialLoc = lastGps ?: lastNet
+            val lastGps = runCatching { locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
+            val lastNet = runCatching { locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull()
+            val lastPassive = runCatching { locationManager.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER) }.getOrNull()
+            val initialLoc = listOfNotNull(lastGps, lastNet, lastPassive)
+                .filterNot { it.latitude == 0.0 && it.longitude == 0.0 }
+                .maxByOrNull { it.time }
             if (initialLoc != null) {
+                prefsStore.setLastLatLon(initialLoc.latitude, initialLoc.longitude)
                 _state.update {
                     it.copy(
                         latitude = initialLoc.latitude,
@@ -88,9 +99,7 @@ class GpsSpeedTripTracker(
                     )
                 }
             }
-            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
-                locationManager.allProviders.contains(LocationManager.GPS_PROVIDER)
-            ) {
+            if (locationManager.allProviders.contains(LocationManager.GPS_PROVIDER)) {
                 locationManager.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
                     700L,
@@ -104,6 +113,15 @@ class GpsSpeedTripTracker(
                     LocationManager.NETWORK_PROVIDER,
                     2000L,
                     5f,
+                    gpsListener,
+                    Looper.getMainLooper()
+                )
+            }
+            if (locationManager.allProviders.contains(LocationManager.PASSIVE_PROVIDER)) {
+                locationManager.requestLocationUpdates(
+                    LocationManager.PASSIVE_PROVIDER,
+                    1500L,
+                    2f,
                     gpsListener,
                     Looper.getMainLooper()
                 )
@@ -159,12 +177,29 @@ class GpsSpeedTripTracker(
         evaluateSpeedAlert(_state.value.speedKmh)
     }
 
+    fun adjustSpeedCorrectionKmh(delta: Int) {
+        setSpeedCorrectionKmh(_state.value.speedCorrectionKmh + delta)
+    }
+
+    fun setSpeedCorrectionKmh(offsetKmh: Int) {
+        val clamped = offsetKmh.coerceIn(-15, 15)
+        prefsStore.setSpeedCorrectionKmh(clamped)
+        val corrected = computeCorrectedSpeed(smoothedRawSpeedKmh, clamped)
+        _state.update { it.copy(speedCorrectionKmh = clamped, speedKmh = corrected) }
+        evaluateSpeedAlert(corrected)
+    }
+
     fun setChimeEnabled(enabled: Boolean) {
         prefsStore.setSpeedChimeEnabled(enabled)
         _state.update { it.copy(chimeEnabled = enabled) }
         if (enabled) {
             chimePlayer.playGentleChime(force = true)
         }
+    }
+
+    private fun computeCorrectedSpeed(rawKmh: Float, offsetKmh: Int): Float {
+        if (rawKmh <= 0f) return 0f
+        return (rawKmh + offsetKmh.toFloat()).coerceAtLeast(0f)
     }
 
     private fun startDriveTimer() {
@@ -192,7 +227,8 @@ class GpsSpeedTripTracker(
 
         val rawKmh = if (location.hasSpeed()) (location.speed * 3.6f) else 0f
         val cleanKmh = if (rawKmh < 1.5f) 0f else rawKmh
-        smoothedSpeedKmh = if (cleanKmh == 0f) 0f else (smoothedSpeedKmh * 0.35f + cleanKmh * 0.65f)
+        smoothedRawSpeedKmh = if (cleanKmh == 0f) 0f else (smoothedRawSpeedKmh * 0.35f + cleanKmh * 0.65f)
+        val correctedKmh = computeCorrectedSpeed(smoothedRawSpeedKmh, _state.value.speedCorrectionKmh)
 
         var addedDistance = 0.0
         val prev = lastValidLocation
@@ -207,26 +243,30 @@ class GpsSpeedTripTracker(
             lastValidLocation = location
         }
 
-        val bearing = if (location.hasBearing() && smoothedSpeedKmh >= 2.5f) {
+        val bearing = if (location.hasBearing() && smoothedRawSpeedKmh >= 2.5f) {
             (location.bearing % 360f + 360f) % 360f
         } else {
             _state.value.headingDegrees
         }
-        val hasBearing = location.hasBearing() && smoothedSpeedKmh >= 2.5f || _state.value.hasBearing
+        val hasBearing = location.hasBearing() && smoothedRawSpeedKmh >= 2.5f || _state.value.hasBearing
+
+        if (!(location.latitude == 0.0 && location.longitude == 0.0)) {
+            prefsStore.setLastLatLon(location.latitude, location.longitude)
+        }
 
         _state.update {
             it.copy(
                 isGpsFixActive = isGps || it.isGpsFixActive,
-                speedKmh = smoothedSpeedKmh,
+                speedKmh = correctedKmh,
                 headingDegrees = bearing,
                 hasBearing = hasBearing,
                 tripDistanceMeters = it.tripDistanceMeters + addedDistance,
-                latitude = location.latitude,
-                longitude = location.longitude,
+                latitude = if (location.latitude == 0.0 && location.longitude == 0.0) it.latitude else location.latitude,
+                longitude = if (location.latitude == 0.0 && location.longitude == 0.0) it.longitude else location.longitude,
                 hasLocationFix = true
             )
         }
-        evaluateSpeedAlert(smoothedSpeedKmh)
+        evaluateSpeedAlert(correctedKmh)
     }
 
     private fun evaluateSpeedAlert(speedKmh: Float) {

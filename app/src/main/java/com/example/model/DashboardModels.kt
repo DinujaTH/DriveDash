@@ -93,6 +93,7 @@ data class SpeedTripState(
     val isTripPaused: Boolean = false,
     val speedUnit: SpeedUnit = SpeedUnit.KMH,
     val speedLimitDisplay: Int = 80,
+    val speedCorrectionKmh: Int = 0,
     val chimeEnabled: Boolean = true,
     val isOverLimit: Boolean = false,
     val latitude: Double = 6.9271,

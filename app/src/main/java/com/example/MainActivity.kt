@@ -85,6 +85,9 @@ class MainActivity : ComponentActivity() {
             ) { uri: Uri? ->
                 if (uri != null) {
                     viewModel.addMusicFolder(uri)
+                } else {
+                    viewModel.scanUsbAndInternalFolders(fromFallbackPicker = true)
+                    musicFallbackTrigger++
                 }
             }
 
@@ -169,33 +172,41 @@ class MainActivity : ComponentActivity() {
                     },
                     onAddFiles = {
                         val safLaunched = runCatching {
-                            multiFilePickerLauncher.launch(arrayOf("audio/*"))
+                            multiFilePickerLauncher.launch(
+                                arrayOf("audio/*", "application/ogg", "application/octet-stream")
+                            )
                         }.isSuccess
                         if (!safLaunched) {
-                            val legacyAudio = Intent(Intent.ACTION_GET_CONTENT).apply {
-                                type = "audio/*"
+                            val legacyAny = Intent(Intent.ACTION_GET_CONTENT).apply {
+                                type = "*/*"
                                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                                 addCategory(Intent.CATEGORY_OPENABLE)
                             }
-                            val audioOk = runCatching { legacyAudioFilesLauncher.launch(legacyAudio) }.isSuccess
-                            if (!audioOk) {
-                                val legacyAny = Intent(Intent.ACTION_GET_CONTENT).apply {
-                                    type = "*/*"
-                                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                                    addCategory(Intent.CATEGORY_OPENABLE)
-                                }
-                                if (runCatching { legacyAudioFilesLauncher.launch(legacyAny) }.isFailure) {
-                                    viewModel.scanUsbAndInternalFolders(fromFallbackPicker = true)
-                                    viewModel.reportMusicPickerNote(
-                                        "File picker unavailable on this car player — tap a detected USB/Music folder below."
-                                    )
-                                    musicFallbackTrigger++
-                                }
+                            if (runCatching { legacyAudioFilesLauncher.launch(legacyAny) }.isFailure) {
+                                viewModel.scanUsbAndInternalFolders(fromFallbackPicker = true)
+                                viewModel.reportMusicPickerNote(
+                                    "File picker unavailable on this car player — tap a detected USB/Media folder below."
+                                )
+                                musicFallbackTrigger++
                             }
                         }
                     },
+                    onOpenFileManager = {
+                        val legacyAny = Intent(Intent.ACTION_GET_CONTENT).apply {
+                            type = "*/*"
+                            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                        }
+                        if (runCatching { legacyAudioFilesLauncher.launch(legacyAny) }.isFailure) {
+                            viewModel.scanUsbAndInternalFolders(fromFallbackPicker = true)
+                            viewModel.reportMusicPickerNote(
+                                "File manager unavailable — tap a detected USB/Media folder below."
+                            )
+                            musicFallbackTrigger++
+                        }
+                    },
                     onScanStorageFolders = { viewModel.scanUsbAndInternalFolders(fromFallbackPicker = false) },
-                    onSelectLocalFolder = viewModel::addLocalMusicFolder,
+                    onSelectDiscoveredFolder = viewModel::addDiscoveredFolder,
                     onRescanFolders = viewModel::rescanFolders,
                     onClearPlaylist = viewModel::clearPlaylist,
                     onTogglePlayPause = viewModel::togglePlayPause,
@@ -217,6 +228,8 @@ class MainActivity : ComponentActivity() {
                     onResetTrip = viewModel::resetTrip,
                     onSetSpeedUnit = viewModel::setSpeedUnit,
                     onAdjustSpeedLimit = viewModel::adjustSpeedLimit,
+                    onAdjustSpeedCorrection = viewModel::adjustSpeedCorrectionKmh,
+                    onSetSpeedCorrection = viewModel::setSpeedCorrectionKmh,
                     onToggleChime = viewModel::toggleChime,
                     onSetChimeEnabled = viewModel::setChimeEnabled,
                     onReplayWelcomeVoice = viewModel::replayWelcomeVoice,

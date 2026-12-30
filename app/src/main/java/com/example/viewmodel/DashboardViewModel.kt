@@ -172,6 +172,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     fun addMusicFiles(uris: List<Uri>) = musicController.addMusicFiles(uris)
     fun scanUsbAndInternalFolders(fromFallbackPicker: Boolean = false) =
         musicController.scanReadableStorageFolders(fromFallbackPicker)
+    fun addDiscoveredFolder(folder: DiscoveredStorageFolder) = musicController.addDiscoveredFolder(folder)
     fun addLocalMusicFolder(dirPath: String) = musicController.addLocalMusicFolder(dirPath)
     fun reportMusicPickerNote(note: String) = musicController.reportPickerNote(note)
     fun rescanFolders() = musicController.rescanSavedFolders()
@@ -189,6 +190,8 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     fun resetTrip() = speedTracker.resetTrip()
     fun setSpeedUnit(unit: SpeedUnit) = speedTracker.setSpeedUnit(unit)
     fun adjustSpeedLimit(delta: Int) = speedTracker.adjustSpeedLimit(delta)
+    fun adjustSpeedCorrectionKmh(delta: Int) = speedTracker.adjustSpeedCorrectionKmh(delta)
+    fun setSpeedCorrectionKmh(offsetKmh: Int) = speedTracker.setSpeedCorrectionKmh(offsetKmh)
     fun setChimeEnabled(enabled: Boolean) = speedTracker.setChimeEnabled(enabled)
     fun toggleChime() = speedTracker.setChimeEnabled(!speedState.value.chimeEnabled)
 
